@@ -1,0 +1,185 @@
+package files
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+const (
+	zshHeader = "# ~/.zshrc — managed by chezmoi"
+	sshHeader = "# ~/.ssh/config — managed by chezmoi"
+	stopgap   = "# athome: pre-bootstrap stopgap"
+)
+
+var githubHost = regexp.MustCompile(`^Host[ \t]+github\.com[ \t]*$`)
+
+// loadLegacy reads the old bodies chezmoi renders to
+// ~/.config/athome/files/legacy/<kind>/v<N>.
+func loadLegacy(home, kind string) [][]string {
+	if kind == "" {
+		return nil
+	}
+	paths, _ := filepath.Glob(filepath.Join(home, ".config", "athome", "files", "legacy", kind, "v*"))
+	sort.Strings(paths)
+	var out [][]string
+	for _, p := range paths {
+		if b, err := os.ReadFile(p); err == nil {
+			out = append(out, parse(b).lines)
+		}
+	}
+	return out
+}
+
+// dropLCS marks the lines of lines[lo..hi] that the closest old body accounts
+// for, matched in order (a longest common subsequence), so a line the user put
+// inside the old body stays even when its text matches an athome line elsewhere.
+func dropLCS(lines []string, lo, hi int, old [][]string, drop []bool) {
+	r := hi - lo + 1
+	best := -1
+	var pick []int
+	for _, ver := range old {
+		m := len(ver)
+		L := make([][]int, r+2)
+		for i := range L {
+			L[i] = make([]int, m+2)
+		}
+		for i := r; i >= 1; i-- {
+			for j := m; j >= 1; j-- {
+				switch {
+				case lines[lo+i-1] == ver[j-1]:
+					L[i][j] = L[i+1][j+1] + 1
+				case L[i+1][j] >= L[i][j+1]:
+					L[i][j] = L[i+1][j]
+				default:
+					L[i][j] = L[i][j+1]
+				}
+			}
+		}
+		if L[1][1] <= best {
+			continue
+		}
+		best, pick = L[1][1], pick[:0]
+		for i, j := 1, 1; i <= r && j <= m; {
+			switch {
+			case lines[lo+i-1] == ver[j-1]:
+				pick = append(pick, lo+i-1)
+				i++
+				j++
+			case L[i+1][j] >= L[i][j+1]:
+				i++
+			default:
+				j++
+			}
+		}
+	}
+	for _, i := range pick {
+		drop[i] = true
+	}
+}
+
+// legacyZsh drops the old whole-file ~/.zshrc body and the stopgap line. anchor
+// is where the old body started, -1 when there was none.
+func legacyZsh(lines []string, old [][]string, drop []bool) (anchor int, dropped bool) {
+	anchor = -1
+	hs := indexPrefix(lines, 0, zshHeader)
+	if hs >= 0 {
+		he := len(lines) - 1
+		for i := hs + 1; i < len(lines); i++ {
+			if strings.Contains(lines[i], `source "$HOME/.zshrc.local"   # legacy path`) {
+				he = i
+				break
+			}
+		}
+		if hs > 0 && strings.HasPrefix(lines[hs-1], "#!") {
+			hs--
+		}
+		dropLCS(lines, hs, he, old, drop)
+		anchor = hs
+	}
+	for i, l := range lines {
+		if strings.HasSuffix(l, stopgap) {
+			drop[i] = true
+		}
+	}
+	return anchor, anyTrue(drop)
+}
+
+// legacySSH drops the old whole-file ~/.ssh/config body and the github.com
+// seed blocks. A Host block the user added keeps all its options, and an option
+// the user added under an old athome Host keeps that Host line.
+func legacySSH(lines []string, old [][]string, drop []bool) (anchor int, dropped bool) {
+	anchor = -1
+	if hs := indexPrefix(lines, 0, sshHeader); hs >= 0 {
+		he := -1
+		for i := hs + 1; i < len(lines); i++ {
+			if githubHost.MatchString(lines[i]) {
+				he = i
+				break
+			}
+		}
+		if he >= 0 {
+			for he+1 < len(lines) && indented.MatchString(lines[he+1]) {
+				he++
+			}
+			dropLCS(lines, hs, he, old, drop)
+			host := -1
+			for i := hs; i <= he; i++ {
+				if isBlock(lines[i]) {
+					host = -1
+					if !drop[i] {
+						host = i
+					}
+				} else if host >= 0 && indented.MatchString(lines[i]) {
+					drop[i] = false
+				}
+			}
+			host = -1
+			for i := hs; i <= he; i++ {
+				if isBlock(lines[i]) {
+					host = i
+				} else if !drop[i] && host >= 0 && indented.MatchString(lines[i]) {
+					drop[host] = false
+				}
+			}
+			anchor = hs
+		}
+	}
+	for i := range lines {
+		if drop[i] || !isSeed(lines[i]) || i+1 >= len(lines) || !githubHost.MatchString(lines[i+1]) {
+			continue
+		}
+		if i > 0 && lines[i-1] == "" && !drop[i-1] {
+			drop[i-1] = true
+		}
+		drop[i], drop[i+1] = true, true
+		for j := i + 2; j < len(lines) && indented.MatchString(lines[j]); j++ {
+			drop[j] = true
+		}
+	}
+	return anchor, anyTrue(drop)
+}
+
+func isSeed(l string) bool {
+	return strings.HasPrefix(l, "# === seeded by scripts/lib/ssh.sh") || strings.HasPrefix(l, "# === chezmoi run_before_00 seed")
+}
+
+func indexPrefix(lines []string, from int, prefix string) int {
+	for i := from; i < len(lines); i++ {
+		if strings.HasPrefix(lines[i], prefix) {
+			return i
+		}
+	}
+	return -1
+}
+
+func anyTrue(b []bool) bool {
+	for _, x := range b {
+		if x {
+			return true
+		}
+	}
+	return false
+}

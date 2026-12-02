@@ -20,9 +20,11 @@ func (f *fx) syncZsh(in string) string {
 	return f.read(".zshrc")
 }
 
-func (f *fx) syncSSH(in string) string {
+func (f *fx) syncSSH(in string) string { return f.syncSSHFor("personal", in) }
+
+func (f *fx) syncSSHFor(machine, in string) string {
 	f.t.Helper()
-	f.installLegacy("personal")
+	f.installLegacy(machine)
 	f.write(".ssh/config", in)
 	f.sync()
 	return f.read(".ssh/config")
@@ -144,7 +146,7 @@ func TestLegacySSHSeeds(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	g := newFx(t)
-	if got := g.syncSSH(oldSSH(t, "remote")); got != pair(".ssh/config") {
+	if got := g.syncSSHFor("remote", oldSSH(t, "remote")); got != pair(".ssh/config") {
 		t.Errorf("old remote body: got %q, want the pair alone", got)
 	}
 }
@@ -214,7 +216,13 @@ func TestLegacyIdempotent(t *testing.T) {
 		if twice := f.read(".zshrc"); twice != once {
 			t.Errorf("zsh input %d: second sync changed the file:\n%q\n%q", i, once, twice)
 		}
-		if n := strings.Count(once, "zsh/athome.zsh"); n != 1 {
+		n := 0
+		for _, l := range strings.Split(once, "\n") {
+			if strings.Contains(l, "zsh/athome.zsh") {
+				n++
+			}
+		}
+		if n != 1 {
 			t.Errorf("zsh input %d: %d hook lines, want 1:\n%s", i, n, once)
 		}
 	}

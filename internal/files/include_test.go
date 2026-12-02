@@ -119,10 +119,12 @@ func TestIncludeSpellings(t *testing.T) {
 		f.sync()
 		f.assertFile(".zshrc", in)
 	}
+	// A fresh home: the spellings above left the include state at legacy.
+	g := newFx(t)
 	quoted := "source \"~/.zsh/athome.zsh\"\n"
-	f.write(".zshrc", quoted)
-	f.sync()
-	f.assertFile(".zshrc", pair(".zshrc")+quoted)
+	g.write(".zshrc", quoted)
+	g.sync()
+	g.assertFile(".zshrc", pair(".zshrc")+quoted)
 }
 
 func TestIncludeZshenv(t *testing.T) {

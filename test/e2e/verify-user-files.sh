@@ -177,12 +177,14 @@ GROFE="$ORIG_HOME/.local/lib/grofe/grofe"
 cp "$ORIG_HOME"/.config/grofe/conf.d/*canopy* "$HOME/.config/grofe/conf.d/" 2>/dev/null || echo "no canopy fragments in $ORIG_HOME/.config/grofe/conf.d"
 gsock="e2e-g-$$"
 grofe_start="$("$GROFE" -L "$gsock" new-session -d 2>&1)"
+# canopy's status source loads from its fragments and finds its store through the
+# [environment] table of 00-athome-env.toml, which grofe applies before them.
 grofe_status() {
-  local out
-  out="$("$GROFE" -L "$gsock" show -gv 'status-format[0]' 2>&1)" && [ -n "$out" ] && return 0
-  echo "start: [$grofe_start] show: [$out] fragments: $(ls "$HOME/.config/grofe/conf.d" | tr '\n' ' ')"
-  "$GROFE" -L "$gsock" show-environment -g 2>&1 | grep -a CANOPY | head -n 4
-  "$GROFE" -L "$gsock" show -g 2>&1 | grep -a -i "status" | head -n 12
+  local env opt
+  env="$("$GROFE" -L "$gsock" show-environment -g CANOPY_STORE 2>&1)"
+  opt="$("$GROFE" -L "$gsock" show -gv @canopy_status_net 2>&1)"
+  [ "$env" = "CANOPY_STORE=$HOME/.local/share/canopy" ] && [ "$opt" = "on" ] && return 0
+  echo "start: [$grofe_start] env: [$env] status option: [$opt]"
   return 1
 }
 check_show "AC2 grofe status source read the environment" grofe_status

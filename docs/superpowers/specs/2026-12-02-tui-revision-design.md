@@ -8,6 +8,16 @@ Status: draft, 2026-12-02. Issue: to be linked.
 
 ## Decisions
 
+### Files owned (this revision and A1 build in parallel)
+
+- `internal/steps/update.go`: this revision adds `FromHome bool` to `UpdateOpts`; A1 edits only the step list in `Update()` and the chezmoi `Cmd` env.
+- `internal/steps/update_exec.go`: this revision; `reexecEnviron` appends `ATHOME_FROM_HOME=1` when `FromHome` is set.
+- `internal/cli/cli.go` and `internal/cli/update.go`: this revision, except A1's one `files` dispatch line and one usage line in `cli.go`.
+- `test/e2e/scenario.sh`: this revision owns only its one line calling `tui.sh`, placed after A1's `verify-user-files.sh` call.
+- `test/e2e/Dockerfile` and `test/e2e/Dockerfile.fedora`: this revision adds tmux where missing.
+- The second branch to merge resolves the trivial conflict with `git merge origin/main`.
+
+
 ### The eight improvements
 
 1. One key contract and one footer on every custom screen (home, machines, pick, confirm, review, progress).
@@ -28,7 +38,7 @@ Status: draft, 2026-12-02. Issue: to be linked.
 ### Key contract (custom screens only)
 
 - `esc` and `q` go back one level; on home they quit with exit 0.
-- `ctrl-c` quits the whole app from anywhere, huh forms included, with exit 130.
+- `ctrl-c` quits the whole app from anywhere, huh forms included, with exit 130; the one exception is the add-machine form, where `ctrl-c` returns to machines (today's behaviour) and its help shows `ctrl-c cancel`.
 - `enter` confirms.
 - `j`/`k` and the arrows move.
 - `tab` is never a menu alias.
@@ -48,7 +58,7 @@ Status: draft, 2026-12-02. Issue: to be linked.
 - Set up: the header is `athome <version> · <type> · <host> · @<handle>`; the default is `update`.
 - `KeysReminder` is a second header line, shown only when set; without it there is no second line.
 - After `update` started from home without a binary change, home is shown again with the updated state.
-- When the update replaced the binary, the existing self re-exec in `internal/steps/update.go` adds `ATHOME_FROM_HOME=1` to its environment, and the new binary returns to home after the update.
+- When the update replaced the binary, the existing self re-exec (`update --to <target>`, plus `--yes` when given) gets `ATHOME_FROM_HOME=1` from `reexecEnviron` when `UpdateOpts.FromHome` is set, and the new binary returns to home after the update.
 - After `init`, the TUI exits and the finish summary prints, as today; home is not shown again.
 
 ### Init form
@@ -101,8 +111,8 @@ Status: draft, 2026-12-02. Issue: to be linked.
 
 ## Acceptance criteria
 
-1. On machines, pick, confirm and progress (after the run), `esc` and `q` go back one level; on home they quit with exit 0.
-2. `ctrl-c` on any screen, a huh field included, quits with exit 130 and restores the terminal.
+1. On machines, pick and confirm, `esc` and `q` go back one level; on progress after the run, `esc` goes back one level and `q` exits as the Progress section says; on home both quit with exit 0.
+2. `ctrl-c` on any screen, a huh field included, quits with exit 130 and restores the terminal; in the add-machine form it returns to machines.
 3. Every custom screen's footer lists exactly the keys that screen handles.
 4. With `NO_COLOR=1`, no screen emits an SGR colour parameter.
 5. With `ATHOME_ACCESSIBLE=1`, the init form uses line prompts.
@@ -144,8 +154,9 @@ Layers: `tui` is Go unit tests in `internal/tui` (teatest where a program runs);
 ### Keys and exit codes
 
 - `cli` `TestHomeQuitExit` (AC1): keys `q`, then separately `esc`, on home give `Main` exit 0.
-- `tui` `TestBackOneLevel` (AC1): `esc` and `q` on machines, pick and confirm each return the parent screen's model; on progress after a successful run from home, `esc` returns home.
+- `tui` `TestBackOneLevel` (AC1): `esc` and `q` on machines, pick and confirm each return the parent screen's model; on progress after a successful update from home, `esc` returns home and `q` gives exit 0.
 - `cli` `TestCtrlCExit` (AC2): `ctrl+c` on home, machines, the init form (a huh input field), review and progress each give exit 130, and every output ends with the alt-screen exit `\x1b[?1049l`.
+- `tui` `TestAddFormCtrlC` (AC2): `ctrl+c` in the add-machine form returns the machines screen, with no exit.
 - `cli` `TestSigtermExit` (AC21): SIGTERM sent while home is open gives exit 143, and the output ends with `\x1b[?1049l`; SIGINT gives 130.
 - `tui` `TestFooterKeys` (AC3): goldens for home, machines, pick, confirm, review and progress; review's footer is exactly `j/k move · e edit · enter apply · q/esc quit · ctrl-c quit`; every golden contains `ctrl-c`.
 - `tui` `TestFooterNarrow` (E1): home at width 50 gives a footer of two lines, each at most 50 cells, containing every key of the 80-column footer.
@@ -163,7 +174,7 @@ Layers: `tui` is Go unit tests in `internal/tui` (teatest where a program runs);
 
 - `tui` `TestOneFrame` (AC6): home, `j`, `enter` (machines), `esc`; the final view equals the home golden.
 - `cli` `TestUpdateFromHomeReturns` (AC7): update from home with no binary change shows home again with the new version in the header.
-- `cli` `TestUpdateFromHomeReexec` (AC7): update from home that replaced the binary calls the exec hook with the new path, the same args and `ATHOME_FROM_HOME=1` in the environment; `Main(["update"])` with `ATHOME_FROM_HOME=1` shows home after the update.
+- `cli` `TestUpdateFromHomeReexec` (AC7): update from home that replaced the binary calls the exec hook with the new path and argv `update --to v0.7.0` (`update --to v0.7.0 --yes` when `--yes` was given); `reexecEnviron` with `FromHome` set returns the base plus `ATHOME_FROM_HOME=1`, and without it no such entry; `Main(["update"])` with `ATHOME_FROM_HOME=1` shows home after the update.
 - `cli` `TestInitFromHomeExits` (AC22): init from home ends with the finish summary on stdout, and the home view is not rendered after it.
 - `tui` `TestResize` (E2): `WindowSizeMsg` 50x10, then 120x40; the final view has no line wider than 120 and no line from the 50-column layout.
 - `tui` `TestHeight10` (E3): machines with 20 entries at 80x10 renders exactly 10 lines, the header first and the footer last.
@@ -173,7 +184,7 @@ Layers: `tui` is Go unit tests in `internal/tui` (teatest where a program runs);
 
 - `tui` `TestStepHeaders` (AC9): each visible group's title reads `Step 1/5 · Machine`, `Step 2/5 · Identity`, `Step 3/5 · Keys and secrets`, `Step 4/5 · Network`, `Step 5/5 · Extras`; the Bitwarden group reads `Step 3/5 · Keys and secrets`.
 - `tui` `TestShiftTab` (AC8): `box1` in `Hostname`, the Machine group's last field; on to Identity; shift+tab focuses `Hostname` holding `box1`.
-- `tui` `TestShiftTabHidden` (E10): with `useBitwarden = false`, shift+tab from Network's first field focuses the last field of the first `Keys and secrets` group, and Network still shows `Step 4/5`.
+- `tui` `TestShiftTabHidden` (E10): with `useBitwarden = false` and no ssh key, shift+tab from Network's first field focuses `Upload keys to GitHub?`, and Network still shows `Step 4/5`.
 
 ### Checks
 

@@ -10,6 +10,16 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
 
 ## Decisions
 
+### Files owned (A1 and the TUI revision build in parallel)
+
+- `internal/steps/update.go`: A1 edits only the step list in `Update()` and the chezmoi `Cmd` env (`ATHOME_FILES_DRIVEN=1`); the TUI revision owns `UpdateOpts` and `update_exec.go`.
+- `internal/steps/steps.go`: A1 owns `steps.Setup`, which creates the run's backup folder and exports `ATHOME_BACKUP_DIR`.
+- `internal/cli/cli.go`: A1 adds exactly one dispatch line, `case "files": return runFiles(args[1:], stdout, stderr)`, and one usage line; everything else there belongs to the TUI revision.
+- `internal/cli/files.go` (new, holds `runFiles`): A1.
+- `test/e2e/scenario.sh`: A1 owns only its one phase-1 line that calls `verify-user-files.sh`.
+- The second branch to merge resolves the trivial conflict with `git merge origin/main`.
+
+
 ### Ownership and the sync command
 
 - A user file is any config file not on the athome-owned list below; no chezmoi source entry targets one.
@@ -92,12 +102,17 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
 | `~/.config/canopy/user.conf` | `source-file -q ~/.config/canopy/athome.conf` |
 
 - The include goes at the top of the user file, under a marker line `# athome`; ssh puts the pair above the first `Host` or `Match` line (`Host=x` counts).
+- Exception: when a legacy old body is dropped, the pair takes the old body's place.
 - A missing user file is created holding only the pair, and gets `created: true`.
 - An unquoted `~`, `$HOME` and the absolute path count as the same include; a quoted `"~/..."` does not, since the shell does not expand it.
 - Legacy unmarked lines count as athome's (`legacy`), stay as they are, and are never duplicated:
   - the zsh hook above, or `source ~/.zsh/athome.zsh`, anywhere in the file;
   - `Include athome/*.conf` in any case, above every `Host`/`Match`;
   - unmarked `[includeIf "gitdir:~/<scope>/"]` blocks with `path = ~/.gitconfig-<scope>` after the `[user]` section.
+- Dedupe:
+  - of several unmarked legacy zsh hooks, the first stays and later ones go;
+  - an ssh `Include athome/*.conf` below a `Host`/`Match` line goes, and the include is ensured above the first `Host`/`Match`;
+  - an include the user moved lower (E4) stays only in zsh, git and tmux.
 - A commented-out hook and a line that only names `athome.zsh` (e.g. `alias ea='nvim ~/.zsh/athome.zsh'`) do not count.
 
 ### Legacy drop
@@ -114,6 +129,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
 ### Re-add per include state
 
 - `never`: added on any run without a prompt; becomes `added`.
+- `legacy` but missing: treated as `added`.
 - `added` but missing, interactive: asks `<path>: athome's include line is gone. Add it back? [Y/n]`, default yes; "n" sets `declined`.
 - `added` but missing, non-interactive: not added; the run reports `include removed: <path>`.
 - `declined`: never added, except by `athome files sync --readd-includes`.
@@ -191,7 +207,12 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
   - files `athome secrets` rekey writes itself;
   - the revoked laptop keys `<key>.old` and `<key>.old.pub` (`internal/keys/laptop.go:238`);
   - stale skill symlinks in `run_before_20:107`;
-  - the legacy-marker deletes in `run_once_15-setup-wifi-backend` and `run_onchange_after_24-enable-canopy-tmux-service`.
+  - the legacy-marker deletes in `run_once_15-setup-wifi-backend` and `run_onchange_after_24-enable-canopy-tmux-service`;
+  - athome's own state markers and pending files (`internal/steps/finish.go:152,180`, `internal/steps/sshkey.go:399,411`, `internal/steps/github.go:299`, `internal/machines/pending.go:81`);
+  - athome's own temporary worktree (`internal/steps/prepare.go:150,163`);
+  - a `.git` athome just created, on rollback (`run_before_20-agent-skills.sh.tmpl:48,56`);
+  - tool install prefixes (`run_onchange_17-install-grofe.sh.tmpl:108`, `bin/tmux`);
+  - paths outside `$HOME` (`run_onchange_after_30-remote-box.sh.tmpl:49`).
 
 ### Teardown
 
@@ -206,7 +227,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
   - `.chezmoiignore` skips `.config/nvim/**` when `~/.config/nvim` exists without `.athome`;
   - a foreign tree is left alone, and the run reports `nvim: your own config, athome's not installed`.
 - git: `~/.config/git/config` becomes a user file; the body moves to `athome.gitconfig`.
-- git hooks: each global hook in `~/.config/git/hooks` runs the repo's own hook after its checks, resolved with `git rev-parse --git-path hooks/<name>`, so worktrees work.
+- git hooks: each global hook in `~/.config/git/hooks` runs the repo's own hook after its checks, resolved as `"$(git rev-parse --git-common-dir)/hooks/<name>"` (not `--git-path`, which follows athome's global hooks path), so worktrees work; it is skipped when it is the same file as `$0`.
 - grofe: `conf.d/00-athome-env.toml` holds the `[environment]` table, so it loads before every canopy fragment (`20-canopy-*`) that reads those paths; `99-athome.toml` holds `compat-identity` and the rest.
 - grofe: `config.toml` and `user.toml` follow the drop-in migration rule.
 - mise: `run_after_06-setup-mise.sh` checks `~/.config/mise/conf.d/athome.toml` and runs `mise trust` on it.
@@ -247,7 +268,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
 
 1. On a home where every user-file row holds user content, `athome init` keeps every user line; only `# athome` pairs, marked blocks and aws keys are added. For owned rows, the seed bytes are under `backup/<ts>/`.
 2. On an empty home, each include target holds only the pair, and git, tmux, zsh, ghostty and the drop-ins mise, jj, podman, direnv and grofe load athome's settings.
-3. Each include sits under one `# athome` marker, exactly once, at the top; in ssh above the first `Host`/`Match`.
+3. Each include sits under one `# athome` marker, exactly once, at the top (or in place of a dropped old body); in ssh above the first `Host`/`Match`.
 4. A setting the user writes below the include beats athome's in git, tmux and zsh; in ghostty, a setting in `local` beats athome's.
 5. Re-add follows the include state: `never` adds silently, `added` asks interactively and only reports non-interactively, `declined` adds only with `--readd-includes`, and `--yes` never overrides `declined`.
 6. Legacy unmarked lines and blocks are recognised and not duplicated, and old bodies, the stopgap line and the seed blocks are dropped while every user line stays.
@@ -255,7 +276,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
 8. In `~/.aws/config`, existing values stay; a missing section is appended at the end; a missing key goes after the last key of its section.
 9. Every delete of a config target under `$HOME` goes to the run's backup folder, except the listed allowed deletes; one run uses one folder.
 10. After `athome teardown --dotfiles --execute --yes`, a user file athome only added to is byte-identical to its pre-athome content, and owned paths and created stubs are under `backup/<ts>/`.
-11. A repo's own `pre-commit` hook, in a plain clone and in a worktree, still runs while athome's global hooks are active.
+11. A repo's own `pre-commit` hook, resolved through `--git-common-dir`, runs in a plain clone and in a worktree while athome's global hooks are active, and athome's hook never runs itself twice.
 12. On a v0.6.0 home whose files match the last render, migration turns include targets into stubs, moves old drop-in files to backup, and marks the nvim tree.
 13. On a v0.6.0 home with user edits, an edited include target keeps its edit and gains the include, and an edited mise `config.toml` stays with a report.
 14. A user edit to an owned path, a no-include tool's config among them, is moved to backup before apply, and `athome status` lists `backed up your edit`.
@@ -274,7 +295,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
 1. Empty user file: the pair becomes its only content.
 2. User file without a trailing newline: a newline is added before athome's lines.
 3. The same marked include twice: one is kept, at the top.
-4. The include moved lower by the user: left where it is, not duplicated.
+4. The include moved lower by the user in zsh, git or tmux: left where it is, not duplicated.
 5. Unquoted `~`, `$HOME` and absolute spellings: the same include; `"~/..."`: not.
 6. File mode 0600 on `~/.ssh/config` and `~/.aws/config` stays 0600.
 7. CRLF line endings: kept.
@@ -299,7 +320,8 @@ Layers: `files`, `status`, `teardown`, `steps` and `cli` are Go unit tests in `i
 - `files` `TestIncludeSSHHostEquals` (AC3): `Host=x\n    User y\n` gives the pair, then the input.
 - `files` `TestIncludeNoTrailingNewline` (E2): `export A=1` gives `<pair>export A=1\n`.
 - `files` `TestIncludeDuplicate` (E3): `<pair>x\n<pair>` gives `<pair>x\n`.
-- `files` `TestIncludeMoved` (E4): `x\n<pair>` is unchanged.
+- `files` `TestIncludeMoved` (E4): `x\n<pair>` is unchanged for `.zshrc`, `.config/git/config` and `tmux.conf`.
+- `files` `TestSSHIncludeBelowHost` (AC3): `Host a\n    User me\nInclude athome/*.conf\n` gives `# athome\nInclude athome/*.conf\nHost a\n    User me\n`.
 - `files` `TestIncludeSpellings` (E5): `source ~/.zsh/athome.zsh\n`, `source $HOME/.zsh/athome.zsh\n` and `source /home/u/.zsh/athome.zsh\n` are unchanged; `source "~/.zsh/athome.zsh"\n` gets `<pair>` on top.
 - `files` `TestIncludeZshenv` (AC2): `""` for `.zshenv` gives `# athome\n[[ -f "$HOME/.zsh/athome-env.zsh" ]] && source "$HOME/.zsh/athome-env.zsh"\n`.
 - `files` `TestIncludeCRLF` (E7): `a\r\nb\r\n` gives `# athome\r\n<hook>\r\na\r\nb\r\n`.
@@ -327,6 +349,7 @@ Layers: `files`, `status`, `teardown`, `steps` and `cli` are Go unit tests in `i
 
 ### Re-add
 
+- `files` `TestReaddLegacy` (AC5): state `legacy`, include missing, interactive input `\n` adds the pair; non-interactive reports `include removed: .zshrc`.
 - `files` `TestReaddNever` (AC5): state `never`, include missing, non-interactive adds it; state becomes `added`.
 - `files` `TestReaddAskedYes` (AC5): state `added`, include missing, interactive input `\n` adds it.
 - `files` `TestReaddAskedNo` (AC5): input `n\n` leaves the file unchanged and sets `declined`; a second run prints no prompt.
@@ -389,7 +412,7 @@ Layers: `files`, `status`, `teardown`, `steps` and `cli` are Go unit tests in `i
 - `test/files-sync.bats` (AC21): the rendered `run_before_04-retire-targets.sh` on a temp HOME with `~/.config/yazi/x` and `ATHOME_BACKUP_DIR=$T/b` leaves `$T/b/.config/yazi/x`.
 - `test/files-sync.bats` (AC19): `.chezmoiignore` rendered with `~/.config/nvim/init.lua` and no `.athome` lists `.config/nvim/**`; with `.athome` it does not; `home/dot_config/nvim/empty_dot_athome` exists.
 - `test/files-sync.bats` (AC9): `athome_backup ~/.config/x` twice in one script with `ATHOME_BACKUP_DIR` unset uses one folder, in the `TestBackupOneFolder` layout.
-- `test/no-plain-deletes.bats` (AC9): every `rm -rf`, `rm -f`, `os.Remove` and `os.RemoveAll` in `home/.chezmoiscripts` and non-test `internal/` matches an entry in `test/fixtures/allowed-deletes.txt`; a temp copy with `rm -rf "$HOME/.config/foo"` appended to a script fails, naming that line.
+- `test/no-plain-deletes.bats` (AC9): every `rm -rf`, `rm -f`, `os.Remove` and `os.RemoveAll` in `home/.chezmoiscripts` and non-test `internal/` that can hit a config target under `$HOME` matches an entry in `test/fixtures/allowed-deletes.txt` (the allowed categories above, by `file:line` pattern); a temp copy with `rm -rf "$HOME/.config/foo"` appended to a script fails, naming that line.
 - `test/repo.bats` (AC22): the `docs/customizing.md` ownership table has exactly the inventory's user-file rows plus `registries.conf` and `~/.zprofile`.
 - `test/user-files.bats` (AC2, AC4): ghostty `config` is `# athome\nconfig-file = ?athome\n`; the rendered `athome` file ends with `config-file = ?theme\nconfig-file = ?local\n`; with ghostty on `PATH`, `font-size = 20` in `local` makes `ghostty +show-config` print `font-size = 20`.
 
@@ -403,7 +426,8 @@ Layers: `files`, `status`, `teardown`, `steps` and `cli` are Go unit tests in `i
 - AC4: `core.editor = vi` below the git include gives `vi`; `set -g status-position top` below the tmux include makes `show -g status-position` print `status-position top`; `export EDITOR=nano` below the zsh hook gives `nano`.
 - AC8: `[default]\nregion = us-east-1\n` keeps `region = us-east-1` after init.
 - AC5: delete the `.zshrc` include; `athome update --yes` restores it; with no TTY, `chezmoi apply` does not, and `athome status` prints `include removed: .zshrc`.
-- AC11: a repo whose `.git/hooks/pre-commit` touches `marker`; `git commit` creates `marker`; a `git worktree add ../wt` commit creates it too.
+- AC11: with athome's global hooks active, a repo whose `.git/hooks/pre-commit` appends a line to `marker`; `git commit` leaves one line in `marker`; a commit in `git worktree add ../wt` adds a second line.
+- `test/git-hooks.bats` (AC11): with the repo hook a symlink to athome's own `pre-commit`, `git commit` exits 0 and athome's hook runs once (its log has one line).
 - AC12, AC13: apply v0.6.0, edit `~/.zshenv`, then init with this version; untouched include targets are stubs, `~/.zshenv` holds the pair plus the edit.
 - AC10: teardown after init on a seeded home leaves each user-file seed byte-identical.
 - AC16: `~/.zshrc` as a symlink to `~/dotfiles/zshrc`; after init the link stays and `~/dotfiles/zshrc` has the pair.

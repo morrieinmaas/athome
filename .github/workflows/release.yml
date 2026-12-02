@@ -7,18 +7,9 @@ permissions:
   contents: write
 
 jobs:
+  # Tag pushes do not start go.yml, so the release calls it: the same tests as a pull request.
   test:
-    runs-on: ubuntu-latest
-    # Tag pushes do not start go.yml, so this is the only test of a release; see go.yml.
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - run: go vet ./...
-      - run: test -z "$(gofmt -l .)"
-      - run: go test -timeout 5m ./...
+    uses: ./.github/workflows/go.yml
 
   goreleaser:
     needs: test

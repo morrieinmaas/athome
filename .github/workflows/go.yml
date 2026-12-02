@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # release.yml runs these same tests before publishing a tag.
+  workflow_call:
 
 # A newer push to the same pull request cancels its older run. Other events group by commit,
 # so every main commit gets its own run instead of a queued one being dropped.

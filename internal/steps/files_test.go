@@ -334,9 +334,16 @@ func TestInitFilesStepFailureIsAWarning(t *testing.T) {
 	fx, _ := filesFx(t)
 	fx.lastRender(map[string]string{})
 	fx.Fake.On("chezmoi", "status", "--exclude=scripts", "--source="+filepath.Join(fx.Repo, "home")).Return(run.Result{Code: 1, Stderr: "boom"})
-	rep, err := steps.Execute(context.Background(), fx.Env, []steps.Step{stepNamed(t, steps.All(), "files-migrate")})
-	if err != nil || fx.Env.Warnings != 1 || len(rep.Applied) != 0 {
-		t.Errorf("err %v warnings %d report %+v, want one warning and the step skipped", err, fx.Env.Warnings, rep)
+	_, err := steps.Execute(context.Background(), fx.Env, []steps.Step{stepNamed(t, steps.All(), "files-migrate")})
+	if err != nil || fx.Env.Warnings != 1 {
+		t.Errorf("err %v warnings %d, want one warning and no error", err, fx.Env.Warnings)
+	}
+	var regenerated bool
+	for _, a := range fx.calls("chezmoi") {
+		regenerated = regenerated || a[0] == "init"
+	}
+	if !regenerated {
+		t.Error("the config was not regenerated before the status was read")
 	}
 }
 

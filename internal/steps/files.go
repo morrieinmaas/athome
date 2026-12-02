@@ -197,3 +197,30 @@ func warnOnFail(s Step) Step {
 		},
 	}
 }
+
+// initFilesMigrate is the init list's migrate step. chezmoi cannot report status
+// until it has rendered its config from the template, and on a first init that
+// has not happened yet, so the config is regenerated first, as the apply that
+// follows would do anyway.
+func initFilesMigrate() Step {
+	s := FilesMigrate()
+	regen := func(ctx context.Context, env *Env) error {
+		return updateRun(ctx, env, run.Cmd{Name: "chezmoi", Args: []string{"init", "--no-tty", "--promptDefaults", "--source=" + sourceDir(env)}})
+	}
+	check, apply := s.Check, s.Apply
+	// A check stays read only: where chezmoi cannot report yet, the step is pending
+	// and its apply regenerates the config.
+	s.Check = func(ctx context.Context, env *Env) (bool, error) {
+		if done, err := check(ctx, env); err == nil {
+			return done, nil
+		}
+		return false, nil
+	}
+	s.Apply = func(ctx context.Context, env *Env) error {
+		if err := regen(ctx, env); err != nil {
+			return err
+		}
+		return apply(ctx, env)
+	}
+	return s
+}

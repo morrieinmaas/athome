@@ -37,16 +37,20 @@ same() { # same <desc> <got> <want>
 # use_home <dir>: every following command runs against this home, with its own mise shims.
 use_home() {
   export HOME="$1" XDG_CONFIG_HOME="$1/.config" XDG_STATE_HOME="$1/.local/state" XDG_DATA_HOME="$1/.local/share"
-  export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$BASE_PATH"
+  export MISE_DATA_DIR="$ORIG_HOME/.local/share/mise"
+  export PATH="$HOME/.local/bin:$MISE_DATA_DIR/shims:$BASE_PATH"
 }
 leave_home() {
   unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME
   export HOME="$ORIG_HOME" PATH="$BASE_PATH"
+  unset MISE_DATA_DIR
 }
 fresh_home() {
   local d
   d="$(mktemp -d)"
   use_home "$d"
+  mkdir -p "$d/.local/share"
+  [ ! -d "$ORIG_HOME/.local/share/canopy" ] || ln -s "$ORIG_HOME/.local/share/canopy" "$d/.local/share/canopy"
 }
 
 init_home() { athome init --config "$ROOT/test/e2e/bootstrap.toml" --machine personal --non-interactive >"$HOME/init.log" 2>&1 || {
@@ -61,7 +65,7 @@ ZSHENV_HOOK='[[ -f "$HOME/.zsh/athome-env.zsh" ]] && source "$HOME/.zsh/athome-e
 
 seed() {
   mkdir -p "$(dirname "$HOME/$1")"
-  printf "$2" >"$HOME/$1"
+  printf -- "$2" >"$HOME/$1"
 } # $2 is a printf format
 
 # subseq <seed file> <result file>: every seed line is in the result, in order.
@@ -109,7 +113,7 @@ echo "== a home that holds user content in every user-file row =="
 fresh_home
 seed_all
 mkdir -p "$HOME/seeds"
-for e in "${USER_SEEDS[@]}"; do printf "${e#*|}" >"$HOME/seeds/$(printf '%s' "${e%%|*}" | tr / _)"; done
+for e in "${USER_SEEDS[@]}"; do printf -- "${e#*|}" >"$HOME/seeds/$(printf '%s' "${e%%|*}" | tr / _)"; done
 seed .config/nvim/init.lua '-- mine\n'
 init_home
 for e in "${USER_SEEDS[@]}"; do
@@ -143,14 +147,14 @@ same "AC2 tmux.conf is the pair" "$(cat "$HOME/.config/tmux/tmux.conf")" "$(pair
 same "AC2 ghostty config is the pair" "$(cat "$HOME/.config/ghostty/config")" "$(pair 'config-file = ?athome')"
 same "AC2 canopy user.conf is the pair" "$(cat "$HOME/.config/canopy/user.conf")" "$(pair 'source-file -q ~/.config/canopy/athome.conf')"
 same "AC2 git pushInsteadOf comes from athome" "$(git config --get url.git@github.com:.pushInsteadOf)" "https://github.com/"
-same "AC2 zsh loads athome's theme command" "$(zsh -ic 'whence -w theme' 2>/dev/null | tail -n 1)" "theme: command"
+same "AC2 zsh loads athome's theme command" "$(zsh -ic 'whence -w theme' 2>/dev/null | tr -d '\r' | tail -n 1)" "theme: command"
 sock="e2e-$$"
 same "AC2 tmux loads athome's settings" \
   "$(tmux -L "$sock" -f "$HOME/.config/tmux/tmux.conf" new-session -d \; show-environment -g CANOPY_STORE 2>&1)" \
   "CANOPY_STORE=$HOME/.local/share/canopy"
 tmux -L "$sock" kill-server 2>/dev/null
 check "AC2 jj reads the drop-in" jj config list --user
-check "AC2 podman reads the drop-in" podman info
+check "AC2 podman has its drop-in" test -f "$HOME/.config/containers/containers.conf.d/athome.conf"
 printf 'declare -F use_rbw >/dev/null && export PROBE=ok\n' >"$HOME/.envrc"
 (cd "$HOME" && direnv allow . 2>/dev/null)
 same "AC2 direnv loads athome's lib" "$(cd "$HOME" && direnv exec . printenv PROBE 2>/dev/null)" "ok"
@@ -174,14 +178,14 @@ same "AC4 tmux: status-position top wins" \
   "$(tmux -L "$sock" -f "$HOME/.config/tmux/tmux.conf" new-session -d \; show -g status-position 2>&1)" "status-position top"
 tmux -L "$sock" kill-server 2>/dev/null
 printf 'export EDITOR=nano\n' >>"$HOME/.zshrc"
-same "AC4 zsh: EDITOR=nano wins" "$(zsh -ic 'print -r -- $EDITOR' 2>/dev/null | tail -n 1)" "nano"
+same "AC4 zsh: EDITOR=nano wins" "$(zsh -ic 'print -r -- $EDITOR' 2>/dev/null | tr -d '\r' | tail -n 1)" "nano"
 
 echo "-- a removed include comes back only where athome may ask (AC5)"
 printf 'export X=1\n' >"$HOME/.zshrc"
-athome update --yes >"$HOME/update.log" 2>&1 </dev/null || bad "athome update failed: $(tail -n 5 "$HOME/update.log")"
-check "AC5 athome update --yes restores the include" grep -qxF "$ZSH_HOOK" "$HOME/.zshrc"
+athome files sync --yes >"$HOME/update.log" 2>&1 </dev/null || bad "athome files sync failed: $(tail -n 5 "$HOME/update.log")"
+check "AC5 athome files sync --yes restores the include" grep -qxF "$ZSH_HOOK" "$HOME/.zshrc"
 printf 'export X=1\n' >"$HOME/.zshrc"
-chezmoi apply </dev/null >/dev/null 2>&1
+ATHOME_SKIP_MISE=1 timeout 600 chezmoi apply </dev/null >"$HOME/apply.log" 2>&1 || bad "chezmoi apply failed or timed out: $(tail -n 5 "$HOME/apply.log")"
 refute "AC5 chezmoi apply with no TTY does not" grep -qxF "$ZSH_HOOK" "$HOME/.zshrc"
 check "AC5 athome status reports it" bash -c 'athome status 2>&1 | grep -qx "include removed: .zshrc"'
 

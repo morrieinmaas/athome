@@ -9,7 +9,6 @@ import (
 	"github.com/morrieinmaas/athome/internal/run"
 	"github.com/morrieinmaas/athome/internal/run/runtest"
 	"github.com/morrieinmaas/athome/internal/steps"
-	"github.com/morrieinmaas/athome/internal/tui"
 )
 
 // updateSandbox is tuiSandbox with a fake runner that knows one release tag.
@@ -111,7 +110,7 @@ func TestUpdateProgressInterruptExits130(t *testing.T) {
 
 func TestHomeUpdateUsesProgressView(t *testing.T) {
 	shown, f, _ := updateSandbox(t, "dev")
-	runHome = func(io.Reader, io.Writer, tui.HomeInfo) (string, error) { return "update", nil }
+	homeStub("update", nil)
 	if code, _, stderr := run2(); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}

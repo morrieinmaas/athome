@@ -28,10 +28,10 @@ func TestFormInterruptedIsQuit(t *testing.T) {
 	}
 }
 
-func TestHomeInterruptedIsQuit(t *testing.T) {
+func TestHomeInterruptedIsInterrupted(t *testing.T) {
 	interrupted(t)
-	got, err := RunHome(strings.NewReader(""), io.Discard, HomeInfo{})
-	if err != nil || got != "quit" {
-		t.Fatalf("got %q, %v; want quit, nil", got, err)
+	got, err := RunHome(context.Background(), strings.NewReader(""), io.Discard, HomeInfo{}, MachinesInfo{})
+	if err != nil || got.Choice != "interrupted" {
+		t.Fatalf("got %+v, %v; want interrupted, nil", got, err)
 	}
 }

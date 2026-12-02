@@ -31,17 +31,22 @@ athome init [flags]
 ## The form and the home screen
 
 On a terminal (stdin and stdout), without `-y`, `--yes`, `--non-interactive` or `--plain`,
-`athome init` opens a full-screen form with five pages (Machine, Identity, Keys and secrets,
-Network, Extras) and a review page: enter applies, `b` goes back to edit, `q` or Ctrl-C quits
-with exit status 130 and writes nothing. Each field starts from, in order, a flag or `ATHOME_*`
+`athome init` opens a full-screen form with five steps (Machine, Identity, Keys and secrets,
+Network, Extras; shift+tab goes back) and a review page: enter applies, `e` edits the step of the
+line under the cursor, `q` or esc asks before discarding (exit status 0), Ctrl-C quits with exit
+status 130. Nothing is written until you apply. `ATHOME_ACCESSIBLE=1` asks line by line instead.
+Each field starts from, in order, a flag or `ATHOME_*`
 variable (shown read-only), the config file, the answers already in `~/.config/chezmoi/chezmoi.toml`,
 then a default. After the review, one progress view lists every step; `l` shows the run log.
-A failing step stays on screen until a key is pressed, then `athome init` exits 1 with the
-same error line as the plain run.
+The view shows `n/N` and the elapsed time, and stays after the run until `q` or esc; esc and
+`q` while it runs ask before cancelling (exit status 130). A failing step stays on screen with
+its error, then `athome init` exits 1 with the same error line as the plain run.
 
-Run `athome` with no arguments on a terminal to open the home screen: version, repo,
-and the machine type, hostname and GitHub handle from `chezmoi.toml` (or "not set up"),
-with `init`, `update` and `quit`. `update` runs `athome update`. Without a terminal it prints usage.
+Run `athome` with no arguments on a terminal to open the home screen: the version and the
+machine type, hostname and GitHub handle from `chezmoi.toml` (or "not set up"), with `init`
+(the default on a machine that is not set up), `update` (the default once it is) and `machines`.
+`q` or esc quits, Ctrl-C quits with exit status 130. `update` runs `athome update` and comes back
+to home afterwards. Without a terminal it prints usage. The commit and the repo are in `athome version`.
 
 Questions are asked only on a terminal. A value from a flag or `ATHOME_*`
 variable is read-only. A value from the config file is prefilled and editable

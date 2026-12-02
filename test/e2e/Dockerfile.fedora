@@ -34,7 +34,7 @@ FROM fedora:latest
 #                       RPM Fusion release.
 #   dnf-plugins-core  — provides `dnf copr` on dnf4.
 RUN dnf -y install \
-        git curl sudo openssh-clients which rpm dnf-plugins-core bsdtar \
+        git curl sudo openssh-clients which rpm dnf-plugins-core bsdtar tmux \
     && dnf clean all
 
 # Shadow GNU tar with bsdtar (libarchive). GNU tar's nested-extraction path uses

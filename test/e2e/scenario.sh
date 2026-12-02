@@ -88,6 +88,7 @@ bootstrap_and_verify() {
 phase "1/3 bootstrap -> apply -> verify"
 bootstrap_and_verify
 bash test/e2e/verify-user-files.sh
+bash test/e2e/tui.sh
 
 phase "2/3 seed user-data canaries -> teardown --all -> verify-teardown"
 # Canaries the teardown MUST NOT touch — the safety contract under test.

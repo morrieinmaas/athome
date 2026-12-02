@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	tea "github.com/charmbracelet/bubbletea"
 	"strings"
 	"testing"
 )
@@ -20,79 +19,48 @@ func TestValidEmail(t *testing.T) {
 	}
 }
 
-func TestValidHandleRequiredAndCheckOnce(t *testing.T) {
-	calls := 0
-	v := validHandle(func(context.Context, string) error { calls++; return ErrCheckUnavailable }, context.Background(), nil)
-	if v("") == nil {
-		t.Error("empty handle accepted")
-	}
-	if v("nobody") == nil {
-		t.Fatal("first submit should fail")
-	}
-	if err := v("nobody"); err != nil {
-		t.Errorf("second submit of same value rejected: %v", err)
-	}
-	if v("other") == nil {
-		t.Error("a different value must be checked again")
-	}
-	if calls != 2 {
-		t.Errorf("calls=%d want 2", calls)
+func TestValidHandleRequired(t *testing.T) {
+	if validHandle("") == nil || validHandle("  ") == nil || validHandle("octo") != nil {
+		t.Error("a handle is required, and any other is format-valid")
 	}
 }
 
 func TestValidBitwardenURL(t *testing.T) {
-	v := validBitwardenURL(func(context.Context, string) error { return ErrCheckUnavailable }, context.Background(), nil)
-	if v("") != nil {
-		t.Error("empty must be accepted without a check")
-	}
-	if v("http://x") == nil {
-		t.Error("non-https accepted")
-	}
-	if v("https://vault.example") == nil || v("https://vault.example") != nil {
-		t.Error("check failure should show once then accept")
+	if validBitwardenURL("") != nil || validBitwardenURL("http://x") == nil || validBitwardenURL("https://vault.example") != nil {
+		t.Error("empty or https is valid, anything else is not")
 	}
 }
 
-// huh validates on enter and on blur; a value that passed must not be checked
-// over the network a second time.
-func TestPassingCheckIsCached(t *testing.T) {
+// On the line prompts the network check runs inside the validator: an
+// unavailable check shows once and a repeated entry of the same value is
+// accepted; any other failure keeps blocking.
+func TestWithCheck(t *testing.T) {
+	ctx := context.Background()
 	calls := 0
-	ok := func(context.Context, string) error { calls++; return nil }
-	h := validHandle(ok, context.Background(), nil)
-	h("octo")
-	h("octo")
-	u := validBitwardenURL(ok, context.Background(), nil)
-	u("https://vault.example")
-	u("https://vault.example")
-	if calls != 2 {
-		t.Errorf("calls = %d, want one per distinct valid value (2)", calls)
+	down := fmt.Errorf("%w x: offline", ErrCheckUnavailable)
+	v := withCheck(validHandle, func(context.Context, string) error { calls++; return down }, ctx)
+	if v("") == nil {
+		t.Error("the format check still runs first")
 	}
-	h("other")
-	if calls != 3 {
-		t.Errorf("a new value must be checked: calls = %d", calls)
+	if v("octo") == nil {
+		t.Fatal("first entry should show the failure")
 	}
-}
-
-// Only an unavailable network may be overridden; any other failure keeps blocking.
-func TestOnlyUnavailableChecksAreOverridable(t *testing.T) {
+	if err := v("octo"); err != nil {
+		t.Errorf("an unavailable check must pass on the second entry: %v", err)
+	}
+	if v("other") == nil || calls != 2 {
+		t.Errorf("a different value is checked again (calls %d)", calls)
+	}
 	bad := errors.New(`no GitHub user "nobody"`)
-	h := validHandle(func(context.Context, string) error { return bad }, context.Background(), nil)
+	v = withCheck(validHandle, func(context.Context, string) error { return bad }, ctx)
 	for i := 0; i < 3; i++ {
-		if h("nobody") == nil {
-			t.Fatalf("submit %d: a definite failure must keep blocking", i+1)
+		if v("nobody") == nil {
+			t.Fatalf("entry %d: a definite failure must keep blocking", i+1)
 		}
 	}
-	down := fmt.Errorf("%w x: offline", ErrCheckUnavailable)
-	h = validHandle(func(context.Context, string) error { return down }, context.Background(), nil)
-	if h("octo") == nil {
-		t.Fatal("first submit should show the failure")
-	}
-	if err := h("octo"); err != nil {
-		t.Errorf("an unavailable check must pass on the second submit: %v", err)
-	}
-	u := validBitwardenURL(func(context.Context, string) error { return bad }, context.Background(), nil)
-	if u("https://x.example") == nil || u("https://x.example") == nil {
-		t.Error("a definite URL failure must keep blocking")
+	u := withCheck(validBitwardenURL, func(context.Context, string) error { t.Error("an empty URL needs no check"); return nil }, ctx)
+	if u("") != nil {
+		t.Error("an empty URL is valid")
 	}
 }
 
@@ -105,47 +73,5 @@ func TestValidHostname(t *testing.T) {
 		if got := validHostname(s) == nil; got != ok {
 			t.Errorf("validHostname(%q) accepted=%v, want %v", s, got, ok)
 		}
-	}
-}
-
-// huh also validates on blur (shift+tab). After a failed check only a repeated
-// submit of the same value accepts it, never a blur.
-func TestBlurDoesNotAcceptUnavailableCheck(t *testing.T) {
-	calls := 0
-	submitting := false
-	h := validHandle(func(context.Context, string) error { calls++; return ErrCheckUnavailable }, context.Background(), func() bool { return submitting })
-	submitting = true
-	if h("octo") == nil {
-		t.Fatal("first submit should fail")
-	}
-	submitting = false
-	if h("octo") == nil {
-		t.Fatal("blur after a failed check must not accept the value")
-	}
-	submitting = true
-	if err := h("octo"); err != nil {
-		t.Errorf("repeated submit must accept: %v", err)
-	}
-	submitting = false
-	if err := h("octo"); err != nil {
-		t.Errorf("blur after acceptance must stay accepted: %v", err)
-	}
-	if calls != 1 {
-		t.Errorf("network checks = %d, want 1", calls)
-	}
-}
-
-func TestTrackSubmitRecognisesEnterAndTab(t *testing.T) {
-	s := newFormState(Seed{Values: map[string]string{}})
-	for k, want := range map[tea.KeyType]bool{tea.KeyEnter: true, tea.KeyTab: true, tea.KeyShiftTab: false, tea.KeyEsc: false} {
-		s.trackSubmit(nil, tea.KeyMsg{Type: k})
-		if s.isSubmitting() != want {
-			t.Errorf("%v: submitting = %v, want %v", k, s.isSubmitting(), want)
-		}
-	}
-	s.trackSubmit(nil, tea.KeyMsg{Type: tea.KeyEnter})
-	s.trackSubmit(nil, struct{}{})
-	if s.isSubmitting() {
-		t.Error("a non-key message must clear the flag")
 	}
 }

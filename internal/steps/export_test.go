@@ -29,4 +29,4 @@ func SetSudoInterval(d time.Duration) (restore func()) {
 }
 
 // ReexecEnviron is the environment execBinary hands the new binary.
-var ReexecEnviron = reexecEnviron
+var ReexecEnviron = func(base []string) []string { return reexecEnviron(base, false) }

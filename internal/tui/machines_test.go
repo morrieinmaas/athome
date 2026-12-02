@@ -22,30 +22,26 @@ func keyMsg(s string) tea.KeyMsg {
 }
 
 func driveMachines(info MachinesInfo, keys ...string) *machinesModel {
-	m := &machinesModel{info: info}
+	m := newMachines(info)
 	for _, k := range keys {
 		m.Update(keyMsg(k))
 	}
 	return m
 }
 
-var twoBoxes = MachinesInfo{Listing: "a  work/a\nb  work/b\n", Names: []string{"a", "b"}}
-
-func TestMachinesHomeEntryOrder(t *testing.T) {
-	if homeChoices[len(homeChoices)-2] != "machines" || homeChoices[len(homeChoices)-1] != "quit" {
-		t.Errorf("homeChoices = %v", homeChoices)
-	}
-}
+var twoBoxes = MachinesInfo{Rows: []MachineRow{{Name: "a", Host: "u@a"}, {Name: "b", Host: "u@b"}}}
 
 func TestMachinesActions(t *testing.T) {
 	cases := map[string]struct {
 		keys []string
 		want MachinesResult
 	}{
-		"add":      {[]string{"enter"}, MachinesResult{Action: "add"}},
-		"sync":     {[]string{"down", "enter", "down", "enter"}, MachinesResult{Action: "sync", Name: "b"}},
-		"sync all": {[]string{"down", "down", "enter"}, MachinesResult{Action: "sync all"}},
-		"back":     {[]string{"q"}, MachinesResult{Action: "back"}},
+		"add":       {[]string{"enter"}, MachinesResult{Action: "add"}},
+		"sync one":  {[]string{"down", "enter", "down", "enter"}, MachinesResult{Action: "sync", Name: "b"}},
+		"sync all":  {[]string{"down", "enter", "up", "enter"}, MachinesResult{Action: "sync all"}},
+		"back":      {[]string{"q"}, MachinesResult{Action: "back"}},
+		"esc":       {[]string{"esc"}, MachinesResult{Action: "back"}},
+		"tab moves": {[]string{"tab", "enter"}, MachinesResult{Action: "add"}},
 	}
 	for name, c := range cases {
 		if got := driveMachines(twoBoxes, c.keys...).result; got.Action != c.want.Action || got.Name != c.want.Name {
@@ -54,21 +50,21 @@ func TestMachinesActions(t *testing.T) {
 	}
 }
 
+func TestMachinesSyncPickListsAllMachinesFirst(t *testing.T) {
+	v := plain(driveMachines(twoBoxes, "down", "enter").View())
+	if i, j := strings.Index(v, allMachines), strings.Index(v, "> a"); i < 0 || j < i {
+		t.Errorf("all machines must come first:\n%s", v)
+	}
+}
+
 func TestMachinesRemoveConfirmDefaultsNo(t *testing.T) {
-	toRemove := []string{"down", "down", "down", "enter", "enter"} // remove, pick a
+	toRemove := []string{"down", "down", "enter", "enter"} // remove, pick a
 	m := driveMachines(twoBoxes, append(toRemove, "enter")...)
 	if m.result.Action != "" || !strings.Contains(driveMachines(twoBoxes, toRemove...).View(), "remove a? This revokes its GitHub keys") {
 		t.Errorf("enter must decline: result %+v", m.result)
 	}
 	if got := driveMachines(twoBoxes, append(toRemove, "y")...).result; got.Action != "remove" || got.Name != "a" {
 		t.Errorf("y: got %+v", got)
-	}
-}
-
-func TestMachinesNoneToPick(t *testing.T) {
-	m := driveMachines(MachinesInfo{Listing: "no machines\n"}, "down", "enter")
-	if m.result.Action != "" || !strings.Contains(m.View(), "no machines") {
-		t.Errorf("sync with an empty inventory must stay: %+v", m.result)
 	}
 }
 

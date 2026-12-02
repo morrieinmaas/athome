@@ -34,6 +34,15 @@ type Machine struct {
 	Hostname      string   `toml:"hostname"`
 }
 
+// Address is user@target, with :port when it is not the default.
+func (m Machine) Address() string {
+	at := m.User + "@" + m.Target
+	if m.Port != 0 && m.Port != defaultPort {
+		at += fmt.Sprintf(":%d", m.Port)
+	}
+	return at
+}
+
 // defaultPort is the ssh port a machine without one gets.
 const defaultPort = 22
 

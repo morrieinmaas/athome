@@ -1,256 +1,171 @@
 package tui
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"io"
-	"os"
-	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/huh"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/morrieinmaas/athome/internal/machines"
 )
 
-// MachinesInfo is what the machines view shows: the `machine ls` text, the
-// machine names to pick from, and the athome tag a new machine gets ("" asks).
+// MachineRow is one line of the inventory.
+type MachineRow struct{ Name, Host, State string }
+
+// MachinesInfo is what the machines view shows: the inventory rows and the
+// athome tag a new machine gets ("" asks). User is the add form's default user.
 type MachinesInfo struct {
-	Listing string
-	Names   []string
-	Tag     string
-	User    string // default user of the add form
+	Err  string // the inventory could not be read: shown instead of the rows
+	Rows []MachineRow
+	Tag  string
+	User string
+}
+
+func (i MachinesInfo) names() []string {
+	names := make([]string, len(i.Rows))
+	for n, r := range i.Rows {
+		names[n] = r.Name
+	}
+	return names
 }
 
 // MachinesResult is the chosen action. Machine is set for "add"; Name for
-// "sync" and "remove". Action is "back" when nothing is to run.
+// "sync" and "remove". Action is "sync all" for the all-machines pick, and
+// "back" when nothing is to run.
 type MachinesResult struct {
 	Action  string
 	Name    string
 	Machine machines.Machine
 }
 
-var machineActions = []string{"add", "sync", "sync all", "remove", "back"}
+const allMachines = "all machines"
 
 type machinesModel struct {
 	info    MachinesInfo
+	actions []string
 	cursor  int
 	stage   string // "", "pick" or "confirm"
+	picks   []string
 	pick    int
-	note    string
 	pending string // the action waiting on a machine pick
 	result  MachinesResult
+	size
+}
+
+func newMachines(info MachinesInfo) *machinesModel {
+	m := &machinesModel{info: info, actions: []string{"add"}}
+	if len(info.Rows) > 0 {
+		m.actions = []string{"add", "sync", "remove"}
+	}
+	return m
 }
 
 func (m *machinesModel) Init() tea.Cmd { return nil }
 
 func (m *machinesModel) finish(r MachinesResult) (tea.Model, tea.Cmd) {
 	m.result = r
-	return m, tea.Quit
+	return m, nil
 }
 
 func (m *machinesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	k, ok := msg.(tea.KeyMsg)
-	if !ok {
+	if m.resized(msg) {
 		return m, nil
-	}
-	if k.String() == "ctrl+c" {
-		return m.finish(MachinesResult{Action: "back"})
 	}
 	switch m.stage {
 	case "pick":
-		return m.updatePick(k.String())
+		m.updatePick(msg)
 	case "confirm":
-		switch k.String() {
-		case "y":
-			return m.finish(MachinesResult{Action: "remove", Name: m.info.Names[m.pick]})
-		default: // n, enter and everything else keeps the default: no
-			m.stage = ""
+		switch {
+		case matches(msg, keyYes):
+			return m.finish(MachinesResult{Action: "remove", Name: m.picks[m.pick]})
+		case isKey(msg):
+			m.stage = "pick"
 		}
-		return m, nil
-	}
-	m.note = ""
-	switch k.String() {
-	case "up", "k":
-		m.cursor = (m.cursor + len(machineActions) - 1) % len(machineActions)
-	case "down", "j", "tab":
-		m.cursor = (m.cursor + 1) % len(machineActions)
-	case "q", "esc":
-		return m.finish(MachinesResult{Action: "back"})
-	case "enter":
-		return m.choose(machineActions[m.cursor])
+	default:
+		m.cursor = moveCursor(msg, m.cursor, len(m.actions))
+		switch {
+		case matches(msg, keyEsc):
+			return m.finish(MachinesResult{Action: "back"})
+		case matches(msg, keyEnter):
+			return m.choose(m.actions[m.cursor])
+		}
 	}
 	return m, nil
 }
 
 func (m *machinesModel) choose(a string) (tea.Model, tea.Cmd) {
-	switch a {
-	case "add", "sync all", "back":
+	if a == "add" {
 		return m.finish(MachinesResult{Action: a})
 	}
-	if len(m.info.Names) == 0 {
-		m.note = "no machines"
-		return m, nil
+	m.stage, m.pending, m.picks, m.pick = "pick", a, m.info.names(), 0
+	if a == "sync" {
+		m.picks, m.pick = append([]string{allMachines}, m.picks...), min(1, len(m.picks))
 	}
-	m.stage, m.pending, m.pick = "pick", a, 0
 	return m, nil
 }
 
-func (m *machinesModel) updatePick(k string) (tea.Model, tea.Cmd) {
-	n := len(m.info.Names)
-	switch k {
-	case "up", "k":
-		m.pick = (m.pick + n - 1) % n
-	case "down", "j", "tab":
-		m.pick = (m.pick + 1) % n
-	case "esc", "q":
+func (m *machinesModel) updatePick(msg tea.Msg) {
+	m.pick = moveCursor(msg, m.pick, len(m.picks))
+	switch {
+	case matches(msg, keyEsc):
 		m.stage = ""
-	case "enter":
-		if m.pending == "remove" {
+	case matches(msg, keyEnter):
+		switch name := m.picks[m.pick]; {
+		case m.pending == "remove":
 			m.stage = "confirm"
-			return m, nil
+		case name == allMachines:
+			m.result = MachinesResult{Action: "sync all"}
+		default:
+			m.result = MachinesResult{Action: m.pending, Name: name}
 		}
-		return m.finish(MachinesResult{Action: m.pending, Name: m.info.Names[m.pick]})
 	}
-	return m, nil
 }
 
 func (m *machinesModel) View() string {
-	var b strings.Builder
-	b.WriteString("machines\n\n")
-	b.WriteString(strings.TrimRight(m.info.Listing, "\n") + "\n\n")
+	st := newStyles()
+	header := []string{st.title.Render("machines")}
+	foot := footer(m.w, keyMove, keySelect, quitHelp("back"), keyCtrlC)
 	switch m.stage {
 	case "pick":
-		fmt.Fprintf(&b, "%s which machine?\n", m.pending)
-		for i, n := range m.info.Names {
-			cur := "  "
-			if i == m.pick {
-				cur = "> "
-			}
-			b.WriteString(cur + n + "\n")
-		}
-		return b.String()
+		body := append([]string{m.pending + " which machine?"}, window(cursorLines(m.picks, m.pick), m.pick, m.room(len(header)+len(foot)+1))...)
+		return frame(m.h, header, body, foot)
 	case "confirm":
-		fmt.Fprintf(&b, "remove %s? This revokes its GitHub keys [y/N]\n", m.info.Names[m.pick])
-		return b.String()
+		body := []string{fmt.Sprintf("remove %s? This revokes its GitHub keys [y/N]", m.picks[m.pick])}
+		return frame(m.h, header, body, footer(m.w, withHelp(keyYes, "y", "confirm"), withHelp(keyEsc, "n/esc/q", "back"), keyCtrlC))
 	}
-	if m.note != "" {
-		b.WriteString(m.note + "\n\n")
+	menu := cursorLines(m.actions, m.cursor)
+	var body []string
+	switch {
+	case m.info.Err != "":
+		body = append([]string{st.bad.Render(m.info.Err), ""}, menu...)
+	case len(m.info.Rows) == 0:
+		body = append([]string{st.dim.Render("no machines yet"), ""}, menu...)
+	default:
+		room := m.room(len(header) + len(foot) + len(menu) + 1) // and the separator
+		body = append(append(m.listing(room), ""), menu...)
 	}
-	for i, a := range machineActions {
-		cur := "  "
-		if i == m.cursor {
-			cur = "> "
-		}
-		b.WriteString(cur + a + "\n")
-	}
-	return b.String()
+	return frame(m.h, header, body, foot)
 }
 
-// machineFields builds a Machine around one field so the inventory's own
-// validation judges it, and returns its message.
-func machineField(set func(*machines.Machine)) error {
-	m := machines.Machine{Name: "m", Scope: "work/x", Target: "h", User: "u", Port: 22, Athome: "v0.0.0"}
-	set(&m)
-	err := m.Validate()
-	if err == nil {
-		return nil
+// listing renders the rows as aligned columns, cut to room lines with a note
+// for the rows left out and to the terminal width.
+func (m *machinesModel) listing(room int) []string {
+	var nameW, hostW int
+	for _, r := range m.info.Rows {
+		nameW, hostW = max(nameW, lipgloss.Width(r.Name)), max(hostW, lipgloss.Width(r.Host))
 	}
-	// "machine m: field: why" -> "field: why"
-	msg := err.Error()
-	if i := strings.Index(msg, ": "); i >= 0 && strings.HasPrefix(msg, "machine ") {
-		msg = msg[i+2:]
+	name, host := lipgloss.NewStyle().Width(nameW), lipgloss.NewStyle().Width(hostW)
+	cut := lipgloss.NewStyle().MaxWidth(m.w)
+	if m.w == 0 {
+		cut = lipgloss.NewStyle()
 	}
-	return errors.New(msg)
-}
-
-func fieldValidator(set func(*machines.Machine, string)) func(string) error {
-	return func(v string) error { return machineField(func(m *machines.Machine) { set(m, v) }) }
-}
-
-func validPort(v string) error {
-	n, err := strconv.Atoi(strings.TrimSpace(v))
-	if err != nil {
-		return errors.New("port: must be a number")
+	var out []string
+	for _, r := range m.info.Rows {
+		out = append(out, cut.Render(strings.TrimRight(name.Render(r.Name)+"  "+host.Render(r.Host)+"  "+r.State, " ")))
 	}
-	return machineField(func(m *machines.Machine) { m.Port = n })
-}
-
-type addValues struct {
-	name, scope, target, user, port, jump, account, tag string
-	forward                                             string // "true" or "false"
-}
-
-func (a *addValues) machine() machines.Machine {
-	port, _ := strconv.Atoi(strings.TrimSpace(a.port))
-	return machines.Machine{
-		Name: strings.TrimSpace(a.name), Scope: strings.TrimSpace(a.scope), Target: strings.TrimSpace(a.target),
-		User: strings.TrimSpace(a.user), Port: port, Jump: strings.TrimSpace(a.jump),
-		GitHubAccount: strings.TrimSpace(a.account), Athome: strings.TrimSpace(a.tag), ForwardAgent: a.forward == "true",
+	if room > 0 && len(out) > room {
+		out = append(out[:room-1], newStyles().dim.Render(fmt.Sprintf("… %d more", len(out)-room+1)))
 	}
-}
-
-func addForm(a *addValues, askTag bool) *huh.Form {
-	trim := func(f func(*machines.Machine, string)) func(string) error {
-		return fieldValidator(func(m *machines.Machine, v string) { f(m, strings.TrimSpace(v)) })
-	}
-	fields := []huh.Field{
-		huh.NewInput().Title("Name").Description("lowercase, e.g. box1").Value(&a.name).
-			Validate(trim(func(m *machines.Machine, v string) { m.Name = v })),
-		huh.NewInput().Title("Scope").Description("work/<path>, personal/<path> or sidebiz/<path>").Value(&a.scope).
-			Validate(trim(func(m *machines.Machine, v string) { m.Scope = v })),
-		huh.NewInput().Title("Target").Description("host, mesh name or IPv4 address").Value(&a.target).
-			Validate(trim(func(m *machines.Machine, v string) { m.Target = v })),
-		huh.NewInput().Title("User").Value(&a.user).
-			Validate(trim(func(m *machines.Machine, v string) { m.User = v })),
-		huh.NewInput().Title("Port").Value(&a.port).Validate(validPort),
-		huh.NewInput().Title("Jump host").Description("empty = none").Value(&a.jump).
-			Validate(trim(func(m *machines.Machine, v string) { m.Jump = v })),
-		huh.NewInput().Title("GitHub account").Description("empty = the box's default").Value(&a.account).
-			Validate(trim(func(m *machines.Machine, v string) { m.GitHubAccount = v })),
-		huh.NewSelect[string]().Title("Forward the ssh agent").Options(
-			huh.NewOption("no", "false"), huh.NewOption("yes", "true")).Value(&a.forward),
-	}
-	if askTag {
-		fields = append(fields, huh.NewInput().Title("athome tag").Description("this build has no release tag, e.g. v0.4.0").Value(&a.tag).
-			Validate(trim(func(m *machines.Machine, v string) { m.Athome = v })))
-	}
-	return huh.NewForm(huh.NewGroup(fields...).Title("Add a machine")).WithKeyMap(quitKeys)
-}
-
-// RunMachines shows the machines view. "add" continues into the add form;
-// the chosen action is returned for the caller to run.
-func RunMachines(ctx context.Context, in io.Reader, out io.Writer, info MachinesInfo) (MachinesResult, error) {
-	m := &machinesModel{info: info}
-	if _, err := runProgram(ctx, m, tea.WithInput(in), tea.WithOutput(out)); err != nil {
-		if errors.Is(err, tea.ErrInterrupted) {
-			return MachinesResult{Action: "back"}, nil
-		}
-		return MachinesResult{}, err
-	}
-	res := m.result
-	if res.Action == "" {
-		res.Action = "back"
-	}
-	if res.Action != "add" {
-		return res, nil
-	}
-	user := info.User
-	if user == "" {
-		user = os.Getenv("USER")
-	}
-	a := &addValues{user: user, port: "22", forward: "false", tag: info.Tag}
-	f := addForm(a, info.Tag == "")
-	f.SubmitCmd, f.CancelCmd = tea.Quit, tea.Quit
-	_, err := runProgram(ctx, f, tea.WithInput(in), tea.WithOutput(out))
-	if f.State == huh.StateAborted || ctx.Err() != nil || errors.Is(err, tea.ErrInterrupted) {
-		return MachinesResult{Action: "back"}, nil
-	}
-	if err != nil {
-		return MachinesResult{}, err
-	}
-	res.Machine = a.machine()
-	return res, nil
+	return out
 }

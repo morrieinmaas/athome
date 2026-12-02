@@ -65,6 +65,9 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	for _, w := range rep.Machines.Warnings {
 		fmt.Fprintf(stdout, "machines: %s\n", w)
 	}
+	for _, l := range status.FilesLines(home) {
+		fmt.Fprintln(stdout, l)
+	}
 	if r := reminderText(rep.Keys, time.Now()); r != "" {
 		fmt.Fprintln(stdout, r)
 	}

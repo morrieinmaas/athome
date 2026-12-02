@@ -1,0 +1,209 @@
+package files
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+)
+
+// edit is one user file to write, and the state it has once written.
+type edit struct {
+	rel    string
+	file   userFile
+	data   string
+	backup bool // old athome lines were dropped: keep the old file
+	target Target
+}
+
+// Sync brings every user file in line with the spec and records the result in
+// the state file; its reports replace the previous sync run's.
+func Sync(ctx context.Context, env Env) error {
+	return withState(env.Home, env.now(), env.LockWait, sourceSync, nil, func(s *session) error {
+		edits, err := newPlanner(s, env, false).plan()
+		if err != nil {
+			return err
+		}
+		for _, e := range edits {
+			if e.backup {
+				if _, err := s.save(s.abs(e.rel), e.file.data); err != nil {
+					return err
+				}
+			}
+			if err := e.file.write(e.data); err != nil {
+				return err
+			}
+			// Saved per file, so a failure further down keeps what was done.
+			s.st.Targets[e.rel] = e.target
+			if err := saveState(s.home, s.st); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Pending reports whether Sync would change a file or the state. Nothing is
+// written; a prompt Sync would ask counts as a change.
+func Pending(env Env) (bool, error) {
+	st, corrupt, err := readState(env.Home)
+	if err != nil || corrupt {
+		return corrupt, err
+	}
+	s := &session{home: env.Home, st: st.clone()}
+	edits, err := newPlanner(s, env, true).plan()
+	return len(edits) > 0 || !reflect.DeepEqual(st.Targets, s.st.Targets) || !slices.Equal(s.reports, st.Sources[sourceSync]), err
+}
+
+type planner struct {
+	*session
+	env    Env
+	dry    bool
+	answer *bufio.Reader
+}
+
+func newPlanner(s *session, env Env, dry bool) *planner {
+	p := &planner{session: s, env: env, dry: dry}
+	if env.Stdin != nil {
+		p.answer = bufio.NewReader(env.Stdin)
+	}
+	return p
+}
+
+func (p *planner) plan() ([]edit, error) {
+	var edits []edit
+	for _, sp := range includeSpecs {
+		e, err := p.planInclude(sp)
+		if err != nil {
+			return nil, err
+		}
+		edits = append(edits, e...)
+	}
+	for _, f := range []func() ([]edit, error){p.planGit, p.planAWS} {
+		e, err := f()
+		if err != nil {
+			return nil, err
+		}
+		edits = append(edits, e...)
+	}
+	return edits, nil
+}
+
+// planFile computes one file's new lines with fn, and the edit when they
+// differ. A symlink to nothing is skipped with a report.
+func (p *planner) planFile(rel string, fn func(lines []string, cr string, t Target) ([]string, Target, bool)) ([]edit, []string, error) {
+	uf, err := readUser(p.home, rel)
+	if errors.Is(err, errDangling) {
+		p.report(rel + ": symlink target missing")
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	d := parse(uf.data)
+	out, t, backup := fn(d.lines, d.cr, p.st.Targets[rel])
+	if !uf.existed && len(out) > 0 {
+		t.Created = true
+	}
+	if slices.Equal(out, d.lines) {
+		p.st.Targets[rel] = t
+		return nil, out, nil
+	}
+	return []edit{{rel: rel, file: uf, data: render(out), backup: backup && uf.existed, target: t}}, out, nil
+}
+
+func (p *planner) planInclude(sp includeSpec) ([]edit, error) {
+	old := loadLegacy(p.home, sp.legacyIn)
+	edits, final, err := p.planFile(sp.rel, func(lines []string, cr string, t Target) ([]string, Target, bool) {
+		out, next, rep, dropped := applyInclude(sp, p.home, lines, cr, t.Include, old, p.decide(sp.rel))
+		if rep != "" {
+			p.report(rep)
+		}
+		t.Include = next
+		return out, t, dropped
+	})
+	if err != nil || sp.rel != ".config/ghostty/config" {
+		return edits, err
+	}
+	athome, _ := os.ReadFile(p.abs(".config/ghostty/athome"))
+	for _, r := range ghosttyOverrides(final, parse(athome).lines) {
+		p.report(r)
+	}
+	return edits, nil
+}
+
+func (p *planner) planGit() ([]edit, error) {
+	edits, _, err := p.planFile(".gitconfig", func(lines []string, cr string, t Target) ([]string, Target, bool) {
+		out, t := applyGit(lines, cr, t)
+		return out, t, false
+	})
+	return edits, err
+}
+
+func (p *planner) planAWS() ([]edit, error) {
+	frag, err := os.ReadFile(p.abs(".config/athome/files/aws/config"))
+	if err != nil {
+		return nil, nil // no fragment, nothing to add
+	}
+	edits, _, err := p.planFile(".aws/config", func(lines []string, cr string, t Target) ([]string, Target, bool) {
+		out, added, sections := applyAWS(lines, parse(frag).lines, cr)
+		t.Added, t.Sections = union(t.Added, added), union(t.Sections, sections)
+		return out, t, false
+	})
+	return edits, err
+}
+
+func union(a, b []string) []string {
+	seen := map[string]bool{}
+	for _, x := range a {
+		seen[x] = true
+	}
+	for _, x := range b {
+		if !seen[x] {
+			a = append(a, x)
+		}
+	}
+	return a
+}
+
+// decide is the re-add rule for a missing include, by its recorded state.
+func (p *planner) decide(rel string) decideFn {
+	return func(state string) (bool, string, string) {
+		switch {
+		case p.env.ReaddIncludes:
+			return true, "added", ""
+		case state == "declined":
+			return false, state, ""
+		case state == "" || state == "never":
+			return true, "added", ""
+		case p.env.Yes || p.dry && p.env.Interactive:
+			return true, "added", ""
+		case p.env.Interactive && p.answer != nil:
+			if yes, asked := p.ask(rel); asked {
+				if yes {
+					return true, "added", ""
+				}
+				return false, "declined", ""
+			}
+		}
+		return false, state, "include removed: " + rel
+	}
+}
+
+// ask prompts for a removed include; asked is false when there was no answer.
+func (p *planner) ask(rel string) (yes, asked bool) {
+	fmt.Fprintf(p.env.Stdout, "%s: athome's include line is gone. Add it back? [Y/n] ", rel)
+	line, err := p.answer.ReadString('\n')
+	if err != nil && line == "" {
+		return false, false
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "n", "no":
+		return false, true
+	}
+	return true, true
+}

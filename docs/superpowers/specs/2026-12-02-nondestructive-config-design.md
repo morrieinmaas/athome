@@ -83,7 +83,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
 - `include` and each `includeIf` entry is `never`, `added`, `declined` or `legacy` (an unmarked athome line found in place); a missing entry counts as `never`.
 - `created` is true when athome created the file; `userAdded` is true when athome added the empty `[user]`.
 - `added` lists the `section/key` lines athome added to `~/.aws/config`.
-- `reports` is the list from the last sync or migrate run, replaced on every run; `athome status` prints it.
+- `reports` is the list `athome status` prints. Each entry carries its source (`migrate` or `sync`, kept in `sources`), and a step replaces only its own source's entries on every run, so sync never erases the warnings migrate wrote in the same run.
 - `athome status` derives `backed up your edit: <path>` by listing the newest backup folder.
 - A missing state file is treated as empty, with no warning.
 - A corrupt state file is treated as empty and moved to backup, and the run reports `files state was unreadable and was reset`.
@@ -105,7 +105,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
 - Exception: when a legacy old body is dropped, the pair takes the old body's place.
 - A missing user file is created holding only the pair, and gets `created: true`.
 - An unquoted `~`, `$HOME` and the absolute path count as the same include; a quoted `"~/..."` does not, since the shell does not expand it.
-- Legacy unmarked lines count as athome's (`legacy`), stay as they are, and are never duplicated:
+- Legacy unmarked lines count as athome's (`legacy`), stay where they are, and are never duplicated; an unguarded zsh hook gets the `[[ -f ]]` guard, so teardown can remove the line and the fragment safely:
   - the zsh hook above, or `source ~/.zsh/athome.zsh`, anywhere in the file;
   - `Include athome/*.conf` in any case, above every `Host`/`Match`;
   - unmarked `[includeIf "gitdir:~/<scope>/"]` blocks with `path = ~/.gitconfig-<scope>` after the `[user]` section.

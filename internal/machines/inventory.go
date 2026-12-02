@@ -5,8 +5,8 @@ package machines
 import (
 	"errors"
 	"fmt"
+	"github.com/morrieinmaas/athome/internal/atomicfile"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -184,30 +184,9 @@ func Save(home string, ms []Machine) error {
 	return writeAtomic(Path(home), []byte(b.String()))
 }
 
-// writeAtomic writes data 0600 through a temp file and rename, creating the
-// directory 0700.
+// writeAtomic writes data 0600, creating the directory 0700.
 func writeAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return atomicfile.Write(path, data, 0o600, 0o700)
 }
 
 const localScopeDepth = 4

@@ -24,7 +24,7 @@ check "chezmoi config seeded from test toml" grep -q "athome-ci" "$HOME/.config/
 # Dotfiles deployed.
 check "dotfile .zshrc deployed"              test -f "$HOME/.zshrc"
 check "dotfile .gitconfig deployed"          test -f "$HOME/.gitconfig"
-check "mise config.toml deployed"            test -f "$HOME/.config/mise/config.toml"
+check "mise conf.d/athome.toml deployed"      test -f "$HOME/.config/mise/conf.d/athome.toml"
 
 # run_03-setup-project-dirs ran (personal machine → personal + sidebiz).
 check "project dir personal created"         test -d "$HOME/personal"

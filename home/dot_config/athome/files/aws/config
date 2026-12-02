@@ -1,0 +1,15 @@
+[default]
+region = eu-west-1
+output = json
+
+[profile work]
+region = eu-west-1
+output = json
+
+[profile personal]
+region = eu-west-1
+output = json
+
+[profile sidebiz]
+region = eu-west-1
+output = json

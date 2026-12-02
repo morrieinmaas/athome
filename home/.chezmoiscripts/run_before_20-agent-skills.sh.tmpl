@@ -20,6 +20,8 @@
 # ~/.claude/skills directory an older setup (or Claude Code itself) left there.
 set -euo pipefail
 
+{{ include ".chezmoitemplates/backup.sh" }}
+
 {{ $repo := dig "agents_repo" "" . -}}
 {{ if and .include_agents $repo -}}
 repo={{ $repo | quote }}
@@ -73,7 +75,7 @@ if [ -d "$claude/skills" ] && [ ! -L "$claude/skills" ]; then
     [ -e "$d" ] || continue
     [ -e "$active/$(basename "$d")" ] || mv "$d" "$active/"
   done
-  rm -rf "$claude/skills"
+  athome_backup "$claude/skills"
   echo "==> agent skills: moved ~/.claude/skills into ~/.config/agents/skills"
 fi
 

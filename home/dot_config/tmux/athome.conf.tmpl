@@ -1,0 +1,23 @@
+# ~/.config/tmux/athome.conf, managed by chezmoi. Your ~/.config/tmux/tmux.conf
+# pulls it in with one marked `source-file` line, so a setting you put below
+# that line wins.
+#
+# Everything that used to be here now lives in canopy
+# (~/.local/share/canopy), a tmux configuration distribution with its own
+# tests. What stayed behind, because it names this machine's tools and paths,
+# is in ~/.config/canopy/athome.conf, which canopy sources LAST through your
+# ~/.config/canopy/user.conf.
+#
+# The paths are absolute literals rather than $VARIABLES because tmux
+# expands a variable in a source-file path from the tmux SERVER's
+# environment, which nothing outside tmux populates. The set-environment
+# lines below are what put them there for the layers that follow.
+
+set-environment -g CANOPY_STORE "{{ .chezmoi.homeDir }}/.local/share/canopy"
+set-environment -g CANOPY_STATE "{{ .chezmoi.homeDir }}/.local/state/canopy"
+set-environment -g CANOPY_CONFIG "{{ .chezmoi.homeDir }}/.config/canopy"
+
+# -q so a machine that has not cloned canopy yet still starts a usable tmux
+# instead of erroring on every new session. run_onchange_18-install-canopy
+# is what puts it there.
+source-file -q "{{ .chezmoi.homeDir }}/.local/share/canopy/tmux/tmux.conf"

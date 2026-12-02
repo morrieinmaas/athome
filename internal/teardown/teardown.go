@@ -13,7 +13,9 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/morrieinmaas/athome/internal/files"
 	"github.com/morrieinmaas/athome/internal/run"
 )
 
@@ -42,9 +44,10 @@ cumulative, each includes the ones above it:
   --state      chezmoi persistent state + cache only. Nothing is deleted from
                $HOME; this makes every run_once_ script run again and the
                config re-prompt.
-  --dotfiles   --state + remove every chezmoi-managed file from $HOME (except
-               the ones that are yours: ~/.zshrc, ~/.ssh/config, ~/.gitconfig and
-               the other modify_/create_ targets) and the
+  --dotfiles   --state + move every chezmoi-managed file in $HOME to the run's
+               backup folder (except the create_ files, which are yours), take
+               athome's marked lines out of your own config files (~/.zshrc,
+               ~/.ssh/config, ~/.gitconfig and the rest), and remove the
                generated chezmoi config. Leaves a bare shell. The source repo
                is kept so you can re-bootstrap.
   --all        --dotfiles + uninstall the tool layers: mise tools, nanobrew
@@ -70,6 +73,20 @@ type item struct {
 type plan struct {
 	items []item
 	env   Env
+	// backup moves a path into the run's folder, made by the first move.
+	backup func(path string) (string, error)
+}
+
+// moveToBackup plans a move of config targets under $HOME into the backup folder.
+func (p *plan) moveToBackup(paths ...string) {
+	p.add("backup "+strings.Join(paths, " "), func(context.Context) error {
+		for _, path := range paths {
+			if _, err := p.backup(path); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (p *plan) section(title string) { p.items = append(p.items, item{section: title}) }
@@ -241,7 +258,7 @@ func (p *plan) execute(ctx context.Context, env Env, c colors) error {
 }
 
 func build(ctx context.Context, env Env, tier string) *plan {
-	p := &plan{env: env}
+	p := &plan{env: env, backup: files.NewLazyRun(env.Home, time.Now).Backup}
 	p.state()
 	if tier == "state" {
 		return p
@@ -279,8 +296,11 @@ func (p *plan) state() {
 }
 
 func (p *plan) dotfiles(ctx context.Context) {
-	section := "chezmoi-managed files in $HOME"
-	p.section(section)
+	p.section("athome's lines in your own config files")
+	p.add("remove the marked include lines, gitconfig blocks and aws keys athome added", func(context.Context) error {
+		return files.Unsync(p.env.Home, p.backup)
+	})
+	p.section("chezmoi-managed files in $HOME")
 	src := ""
 	if p.hasChezmoi() {
 		count := 0
@@ -294,11 +314,11 @@ func (p *plan) dotfiles(ctx context.Context) {
 		}
 		for _, f := range targets {
 			if yours[f] {
-				p.note("kept (yours; athome only keeps a line in it or wrote it once): " + f)
+				p.note("kept (yours; athome wrote it once): " + f)
 				continue
 			}
 			if fi, err := os.Stat(f); f != "" && err == nil && fi.Mode().IsRegular() {
-				p.rm("-f", f)
+				p.moveToBackup(f)
 				count++
 			}
 		}
@@ -316,8 +336,8 @@ func (p *plan) dotfiles(ctx context.Context) {
 	p.note(fmt.Sprintf("kept: source repo %s (needed to re-bootstrap)", src))
 }
 
-// userOwned reports which managed targets are the user's files: chezmoi only
-// keeps a hook line in them (modify_) or wrote them once (create_). ok is false
+// userOwned reports which managed targets are the user's files: chezmoi wrote
+// them once (create_). ok is false
 // when chezmoi's listing can't be read.
 func (p *plan) userOwned(ctx context.Context) (yours map[string]bool, ok bool) {
 	res, err := p.env.Run.Run(ctx, run.Cmd{Name: "chezmoi", Args: []string{"managed", "--path-style=all", "--format=json", "--include=files"}})
@@ -330,7 +350,7 @@ func (p *plan) userOwned(ctx context.Context) (yours map[string]bool, ok bool) {
 	}
 	yours = map[string]bool{}
 	for _, e := range entries {
-		if b := path.Base(e.SourceRelative); strings.HasPrefix(b, "modify_") || strings.HasPrefix(b, "create_") {
+		if strings.HasPrefix(path.Base(e.SourceRelative), "create_") {
 			yours[e.Absolute] = true
 		}
 	}
@@ -339,7 +359,7 @@ func (p *plan) userOwned(ctx context.Context) (yours map[string]bool, ok bool) {
 
 func (p *plan) all(ctx context.Context) {
 	p.section("mise (tools + config)")
-	p.rm("-rf", p.path(".local", "share", "mise"), p.path(".config", "mise"), p.path(".local", "bin", "mise"))
+	p.rm("-rf", p.path(".local", "share", "mise"), p.path(".local", "bin", "mise"))
 
 	p.section("chezmoi externals + app data (not 'managed files')")
 	// Git externals and app-generated data never show in `chezmoi managed`.

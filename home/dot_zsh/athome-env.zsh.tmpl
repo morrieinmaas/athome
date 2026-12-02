@@ -1,0 +1,23 @@
+# ~/.zsh/athome-env.zsh, managed by chezmoi. Your ~/.zshenv sources it through
+# one marked line that `athome files sync` keeps there; add your own lines below
+# that line and they win.
+#
+# Intentionally minimal. .zshenv is sourced for EVERY zsh shell (login,
+# interactive, scripts, cron, gui-spawned). Anything heavy here pays a
+# cost every invocation. Put PATH and tool env in ~/.zsh/path.zsh and
+# ~/.zsh/exports.zsh, which are sourced from ~/.zshrc (interactive only).
+
+# Things we want everywhere, including non-interactive scripts (cron, GUI-spawned):
+# the user-local bin dir + the mise shims, so subprocess invocations of
+# installed / mise-managed tools resolve even when path.zsh (interactive) didn't run.
+[[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || export PATH="$HOME/.local/bin:$PATH"
+if [[ -d "$HOME/.local/share/mise/shims" && ":$PATH:" != *":$HOME/.local/share/mise/shims:"* ]]; then
+  export PATH="$HOME/.local/share/mise/shims:$PATH"
+fi
+{{ if eq .machineType "remote" -}}
+
+# Remote machine: where this box is, for the prompt and canopy's status line.
+export ATHOME_MACHINE={{ .machineName | squote }}
+export ATHOME_SCOPE={{ .scope | squote }}
+export ATHOME_CONTEXT_COLOR={{ index .contextColors (index (splitList "/" .scope) 0) | squote }}
+{{ end -}}

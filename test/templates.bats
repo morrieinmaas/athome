@@ -62,7 +62,7 @@ gui_names() {
 }
 
 @test "zshenv: remote exports the three variables" {
-  out="$(render remote dot_zshenv.tmpl)"
+  out="$(render remote dot_zsh/athome-env.zsh.tmpl)"
   [[ "$out" == *"export ATHOME_MACHINE='acme-dev'"* ]]
   [[ "$out" == *"export ATHOME_SCOPE='work/acme'"* ]]
   [[ "$out" == *"export ATHOME_CONTEXT_COLOR='yellow'"* ]]
@@ -70,9 +70,9 @@ gui_names() {
   zsh -n "$TMP/zshenv.remote" 2>/dev/null || ! command -v zsh >/dev/null
 }
 
-@test "zshenv: personal and work render exactly the old file" {
+@test "zshenv: personal and work render exactly the fixture" {
   for t in personal work; do
-    render "$t" dot_zshenv.tmpl >"$TMP/zshenv.$t"
+    render "$t" dot_zsh/athome-env.zsh.tmpl >"$TMP/zshenv.$t"
     cmp "$TMP/zshenv.$t" "$ROOT/test/fixtures/zshenv"
   done
 }

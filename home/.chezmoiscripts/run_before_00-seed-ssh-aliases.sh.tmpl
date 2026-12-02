@@ -14,8 +14,8 @@
 # Solution: this runs on EVERY apply, before any file deploys. If ~/.ssh/config
 # doesn't already pin github.com to our key (directly, or through
 # ~/.ssh/athome/base.conf, which it includes), append a minimal Host block. Later in
-# the same apply chezmoi writes base.conf and the ~/.ssh/config modify_ script
-# drops this block again; subsequent applies find the key in base.conf and no-op.
+# the same apply chezmoi writes base.conf and `athome files sync` drops this block
+# again; subsequent applies find the key in base.conf and no-op.
 #
 # This MIRRORS scripts/lib/ssh.sh::seed_github_ssh_config (used by bootstrap.sh).
 # It can't source that lib — it runs rendered-standalone in chezmoi's apply

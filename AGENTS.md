@@ -40,8 +40,8 @@ chezmoi apply --force
 
 | Path on disk | Managed by chezmoi? |
 | --- | --- |
-| `~/.zsh/athome.zsh`, `~/.config/git/config`, `~/.ssh/athome/base.conf`, `~/.config/ghostty/config`, `~/.config/tmux/tmux.conf`, etc. | Yes — sources are under `home/dot_*` |
-| `~/.zshrc`, `~/.ssh/config`, `~/.gitconfig`, `~/.config/{gh-dash,slk,niri}/…` | The user's. chezmoi keeps one hook line (`modify_`), appends only missing identity includes (`~/.gitconfig`) or writes the file once when missing (`create_`); see docs/customizing.md |
+| `~/.zsh/athome.zsh`, `~/.config/git/athome.gitconfig`, `~/.ssh/athome/base.conf`, `~/.config/ghostty/athome`, `~/.config/tmux/athome.conf`, etc. | Yes — sources are under `home/dot_*` |
+| `~/.zshrc`, `~/.zshenv`, `~/.ssh/config`, `~/.gitconfig`, `~/.aws/config`, `~/.config/{git,tmux,ghostty,canopy}/…`, `~/.config/{gh-dash,slk,niri}/…` | The user's. `athome files sync` (internal/files) keeps one marked include line, marked gitconfig blocks or add-only aws keys in them; the themed configs are written once when missing (`create_`); see docs/customizing.md |
 | `~/Pictures/Wallpapers/` | Yes — ships a plain black default (`black.png`); the user drops their own images in and picks via Noctalia's UI |
 | `~/.config/noctalia/athome.toml` | Yes — athome's Noctalia defaults (builtin scheme, dark, gtk/qt templates, bar). Noctalia merges every `*.toml` there |
 | `~/.local/state/noctalia/settings.toml` | **No** — Noctalia's settings window and `noctalia msg` write it, and it loads LAST, so the user's choices win over `athome.toml`. Never ship it (athome once did, `create_`-once, and its `[theme]` blocked every later default) |
@@ -69,19 +69,24 @@ file that `.chezmoiignore` filtered out look identical on disk and are very
 different problems, so shipping both and letting the shell choose keeps
 `chezmoi diff` showing the whole picture on either machine.
 
-## Files the user owns: one hook line, or written once
+## Files the user owns: one marked line, or written once
 
-`~/.zshrc`, `~/.ssh/config` and `~/.gitconfig` belong to the user and to the
-tools that append to them. athome's content lives in `~/.zsh/athome.zsh`,
-`~/.ssh/athome/base.conf` and `~/.config/git/config`. `home/modify_dot_zshrc.tmpl` and
-`home/private_dot_ssh/modify_private_config.tmpl` keep exactly one hook line in
-the user's file and pass every other line through (and strip the old
-whole-file athome body on first run). `home/modify_dot_gitconfig` passes every
-line through and only appends the per-directory includeIf blocks after the
-last [user] section when they are missing there, so a global user.email cannot
-beat them. Never turn these back into plain managed files. The table in
-`docs/customizing.md` ("What athome owns vs what you own") is the contract;
-keep it current when a file moves between the two.
+`~/.zshrc`, `~/.zshenv`, `~/.ssh/config`, `~/.gitconfig`, `~/.aws/config`, the git,
+tmux, ghostty and canopy configs, and the mise, jj, podman, direnv and grofe configs
+belong to the user and to the tools that append to them. chezmoi never writes them:
+athome's content lives in files it owns (`~/.zsh/athome.zsh`,
+`~/.ssh/athome/base.conf`, `~/.config/git/athome.gitconfig`, the `conf.d` drop-ins).
+Only the Go package `internal/files` edits a user file, through `athome files sync`:
+one `# athome` marker plus include line at the top (above the first `Host` in
+ssh), marked `includeIf` blocks appended to `~/.gitconfig`, and add-only keys in
+`~/.aws/config`. It also drops the old whole-file bodies older versions wrote.
+Anything athome moves out of the way goes to the run's backup folder
+(`~/.local/state/athome/backup/<UTC timestamp>/`, `files.Backup` in Go,
+`athome_backup` from `home/.chezmoitemplates/backup.sh` in scripts); a plain delete
+of a config target under `$HOME` fails `test/no-plain-deletes.bats` unless it is on
+`test/fixtures/allowed-deletes.txt`. Never turn these back into plain managed files
+or `modify_` scripts. The table in `docs/customizing.md` ("What athome owns vs what
+you own") is the contract; keep it current when a file moves between the two.
 
 ## Theme-aware configs are `create_` files
 

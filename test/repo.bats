@@ -21,3 +21,21 @@ setup() {
   output=$(printf "%s\n" "$output" | tail -n 8)
   [ "$output" = "$(printf -- '-r\nacme-dev\nnew-session\n-A\n-s\nwidget\n-c\n/srv/widget')" ]
 }
+
+@test "docs: the ownership table lists exactly the user-file rows, registries.conf and ~/.zprofile" {
+  # shellcheck disable=SC2088 # the literal paths of the docs table
+  expected='~/.zshrc ~/.zshenv ~/.ssh/config ~/.gitconfig ~/.config/git/config ~/.config/tmux/tmux.conf
+~/.config/ghostty/config ~/.config/canopy/user.conf ~/.aws/config ~/.config/grofe/config.toml
+~/.config/grofe/user.toml ~/.config/mise/config.toml ~/.config/jj/config.toml
+~/.config/containers/containers.conf ~/.config/direnv/direnvrc
+~/.config/containers/registries.conf ~/.zprofile'
+  # The first column of the table under "What athome owns vs what you own": one backticked path per line.
+  got="$(awk '/^## What athome owns vs what you own/ { on = 1; next } on && /^## / { exit }
+    on && /^\| / && !/^\| (Your file|---)/ { split($0, c, "|"); print c[2] }' "$ROOT/docs/customizing.md" |
+    grep -o '`[^`]*`' | tr -d '`' | sort)"
+  want="$(printf '%s\n' $expected | sort)"
+  [ "$got" = "$want" ] || {
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
+    return 1
+  }
+}

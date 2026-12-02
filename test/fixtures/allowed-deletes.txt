@@ -1,0 +1,54 @@
+# Deletes that may stay plain (spec: nondestructive-config, "Deletes").
+# Format: <file>:<ERE matched against the line's text>. Used by test/no-plain-deletes.bats.
+# Any other rm -rf, rm -f, os.Remove or os.RemoveAll in the chezmoi scripts or in
+# non-test internal/ code that can hit a config target under $HOME is a failure:
+# it must move the target to the run's backup folder instead.
+
+# mktemp paths
+home/.chezmoiscripts/run_onchange_after_25-desktop-look.sh.tmpl:rm -f "\$tmp"
+home/.chezmoiscripts/run_once_before_01-install-package-manager.sh.tmpl:rm -rf "\$tmp"
+home/.chezmoiscripts/run_once_before_01-install-package-manager.sh.tmpl:rm -f "\$build_log"
+home/.chezmoiscripts/run_onchange_17-install-grofe.sh.tmpl:rm -rf "\$\{tmp\}"
+home/.chezmoiscripts/run_14-install-athome.sh.tmpl:rm -rf "\$\{tmp\}"
+home/.chezmoiscripts/run_14-install-athome.sh.tmpl:rm -f "\$\{part\}"
+internal/selfupdate/selfupdate.go:os\.Remove\(part\)
+internal/secrets/secrets.go:os\.Remove\(f\.Name\(\)\)
+internal/machines/remote.go:os\.Remove\(f\.Name\(\)\)
+internal/keys/github.go:os\.Remove\(f\.Name\(\)\)
+internal/atomicfile/atomicfile.go:os\.Remove\(tmp\.Name\(\)\)
+internal/keys/store.go:os\.RemoveAll\(dir\)
+internal/keys/breakglass.go:os\.RemoveAll\(dir\)
+internal/steps/sshkey.go:os\.Remove\((out|tmp|tmp \+ "\.pub")\)
+
+# the tool layers `athome teardown --all` removes (binary, mise data, zinit, tmux plugins, generated chezmoi config)
+internal/teardown/teardown.go:os\.Remove(All)?\(path\)
+
+# files `athome secrets` rekey writes itself
+internal/secrets/rekey.go:os\.Remove(All)?\((rk|dir|oldDir|keyFile|t\.keyFile)\)
+
+# the revoked laptop keys <key>.old and <key>.old.pub, and the staged key pair
+internal/keys/laptop.go:os\.Remove\(j\.Key \+ "\.old(\.pub)?"\)
+internal/keys/laptop.go:os\.Remove\(staged( \+ "\.pub")?\)
+
+# stale skill symlinks and a .git athome just created, on rollback
+home/.chezmoiscripts/run_before_20-agent-skills.sh.tmpl:rm -f "\$l"
+home/.chezmoiscripts/run_before_20-agent-skills.sh.tmpl:rm -rf "\$claude/\.git"
+
+# the legacy-marker deletes
+home/.chezmoiscripts/run_once_15-setup-wifi-backend.sh.tmpl:rm -f "\$conf"
+home/.chezmoiscripts/run_onchange_after_24-enable-canopy-tmux-service.sh.tmpl:rm -f "\$old"
+
+# athome's own state markers and pending files
+internal/steps/finish.go:os\.Remove\(restoreMarker\(env\)\)
+internal/steps/sshkey.go:os\.Remove\(skPubMarker\(env\)\)
+internal/steps/github.go:os\.Remove\(ghManualMarker\(env\)\)
+internal/machines/pending.go:os\.Remove\(p\)
+
+# athome's own temporary worktree
+internal/steps/prepare.go:os\.Remove(All)?\(wt\)
+
+# tool install prefixes
+home/.chezmoiscripts/run_onchange_17-install-grofe.sh.tmpl:rm -f "\$\{dest\}/bin/tmux"
+
+# paths outside $HOME
+home/.chezmoiscripts/run_onchange_after_30-remote-box.sh.tmpl:rm -f "\$dropin"

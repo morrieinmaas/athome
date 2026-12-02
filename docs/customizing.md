@@ -46,7 +46,7 @@ So the same script runs three ways: `./scripts/bootstrap.sh` (interactive),
 
 Packages live in `home/.chezmoidata/packages.yaml`, split by OS. The dividing
 line (see `AGENTS.md`): **portable single-binary CLIs go in mise**
-(`home/dot_config/mise/config.toml` `[tools]`); **GUI apps, fonts, libraries,
+(`home/dot_config/mise/conf.d/athome.toml` `[tools]`); **GUI apps, fonts, libraries,
 system/desktop packages, and anything needed outside an interactive shell go in
 `packages.yaml`**.
 
@@ -62,7 +62,7 @@ system/desktop packages, and anything needed outside an interactive shell go in
 3. `mise run apply`. chezmoi re-hashes `packages.yaml`, so
    `run_onchange_02-install-packages.sh.tmpl` re-runs and installs it.
 
-> Portable tool instead? Add it to `home/dot_config/mise/config.toml` `[tools]`
+> Portable tool instead? Add it to `home/dot_config/mise/conf.d/athome.toml` `[tools]`
 > and `mise run apply` (or `mise install`).
 
 ### Extra packages without editing `packages.yaml` (overlay / BYO)
@@ -140,59 +140,90 @@ only when every machine must have at least that athome; `athome update` does the
 
 Some files in your home folder are yours, and tools append to them too (an
 installer adds its completion line to `~/.zshrc`, `git config --global` writes
-`~/.gitconfig`). athome never replaces those. It keeps its own settings in files
-it owns, and either keeps one line in yours that pulls them in (a `modify_`
-script) or writes your file once, when it is missing (a `create_` file).
+`~/.gitconfig`). athome never overwrites or deletes those. chezmoi writes only
+files athome owns; `athome files sync` (run by `athome init`, `athome update` and
+a plain `chezmoi apply`) adds athome's settings to yours in one of three ways:
 
-| Your file | athome's file (managed, apply replaces edits) | How chezmoi treats yours |
+- one include line under a `# athome` marker, at the top of your file (in `ssh`,
+  above the first `Host` or `Match` line), which pulls in athome's own file;
+- marked `includeIf` blocks appended to `~/.gitconfig`;
+- add-only keys in `~/.aws/config`: a missing section or key is added, an
+  existing value is never touched.
+
+Anything athome has to move out of the way goes to
+`~/.local/state/athome/backup/<UTC timestamp>/`, under its path relative to
+`$HOME`. athome never restores a backup by itself.
+
+| Your file | athome's file (managed, apply replaces edits) | What athome adds to yours |
 | --- | --- | --- |
-| `~/.zshrc` | `~/.zsh/athome.zsh` | keeps one `source "$HOME/.zsh/athome.zsh"` line, at the top when it adds it |
-| `~/.ssh/config` | `~/.ssh/athome/base.conf` (and the generated `~/.ssh/athome/config`) | keeps one `Include athome/*.conf` line above every `Host`/`Match` |
-| `~/.gitconfig` | `~/.config/git/config` | every line kept; chezmoi only appends the per-directory `includeIf` blocks (and an empty `[user]`) when no `[user]` section has them after it, so `git config --global user.email` cannot beat them |
+| `~/.zshrc` | `~/.zsh/athome.zsh` | one `source` line for it, at the top |
+| `~/.zshenv` | `~/.zsh/athome-env.zsh` | one `source` line for it, at the top |
+| `~/.ssh/config` | `~/.ssh/athome/base.conf` (and the generated `~/.ssh/athome/config`) | one `Include athome/*.conf` line above every `Host`/`Match` |
+| `~/.gitconfig` | `~/.config/git/athome.gitconfig`, `~/.gitconfig-{personal,work,sidebiz}` | the per-directory `includeIf` blocks (and an empty `[user]`), appended at the end |
+| `~/.config/git/config` | `~/.config/git/athome.gitconfig` | an `[include]` of it |
+| `~/.config/tmux/tmux.conf` | `~/.config/tmux/athome.conf` | a `source-file -q` line for it |
+| `~/.config/ghostty/config` | `~/.config/ghostty/athome` | `config-file = ?athome` |
+| `~/.config/canopy/user.conf` | `~/.config/canopy/athome.conf` | a `source-file -q` line for it |
+| `~/.aws/config` | none (the wanted profiles are in `~/.config/athome/files/aws/config`) | missing profiles and keys, add-only |
+| `~/.config/grofe/config.toml`, `~/.config/grofe/user.toml` | `~/.config/grofe/conf.d/00-athome-env.toml`, `99-athome.toml` | nothing: grofe reads the drop-ins itself |
+| `~/.config/mise/config.toml` | `~/.config/mise/conf.d/athome.toml` | nothing: mise reads the drop-in itself |
+| `~/.config/jj/config.toml` | `~/.config/jj/conf.d/athome.toml` | nothing: jj reads the drop-in itself |
+| `~/.config/containers/containers.conf` | `~/.config/containers/containers.conf.d/athome.conf` | nothing: podman reads the drop-in itself |
+| `~/.config/direnv/direnvrc` | `~/.config/direnv/lib/athome.sh` | nothing: direnv loads `lib/*.sh` itself |
 | `~/.config/containers/registries.conf` | `~/.config/containers/registries.conf.d/athome.conf` | not managed |
 | `~/.zprofile` | none | not managed |
-| `~/.config/gh-dash/config.yml`, `~/.config/slk/config.toml`, `~/.config/niri/config.kdl` | none (the `theme` command recolours them) | written once when missing, then never touched |
 
-Every other line in a file of yours passes through `apply` verbatim. Two
-consequences worth knowing:
+Four more things to know:
 
-- **Precedence.** git reads `~/.config/git/config` first and `~/.gitconfig` after,
-  so your value wins. For `user.*` that would beat the per-directory
-  identities for `~/personal`, `~/work` and `~/sidebiz`, so chezmoi keeps their
-  `includeIf` blocks after your last `[user]` section (`git config --global
-  user.email` writes into that section, above them). ssh
-  takes the first value it finds, and athome's `Host *` defaults come first,
-  so override them per host in `~/.ssh/config.local` (read before them), not
-  in a later block.
-- **Upgrades.** A file written once never gets later repo changes. To take the
-  repo's current version of one, move yours aside and apply. For a themed
-  config, run `theme <name>` afterwards: the fresh copy has the repo's colours.
+- **Created files.** When a file in the table is missing, athome creates it
+  holding only its marked lines. `athome teardown --dotfiles` takes the marked
+  lines out again and moves such a file to the backup folder when nothing else
+  is in it. A file you only added to ends up byte for byte as it was.
+- **Removed includes.** If you delete athome's include line, `athome update`
+  asks before adding it back (`--yes` says yes). Say no and it stays out; add
+  it again with `athome files sync --readd-includes`. A plain `chezmoi apply` or
+  a run with no terminal never asks: `athome status` lists `include removed: <file>`.
+- **Precedence.** zsh, git, tmux and canopy read top to bottom and the last
+  value wins, so a line of yours below the include beats athome's. ghostty loads
+  `config-file` includes after your whole file: put overrides in
+  `~/.config/ghostty/local` (read last), and `athome status` warns when a key in
+  your `config` is overridden. ssh takes the first value it finds, and athome's
+  `Host *` defaults come first, so override them per host in
+  `~/.ssh/config.local` (read before them), not in a later block. `~/.gitconfig`
+  is read after `athome.gitconfig`, and athome keeps the `includeIf` blocks after
+  your last `[user]` section, so the per-directory identities for `~/personal`,
+  `~/work` and `~/sidebiz` still win inside those trees.
+- **Written once.** `~/.config/gh-dash/config.yml`, `~/.config/slk/config.toml`,
+  `~/.config/niri/config.kdl` and the qt5ct and qt6ct configs are written when
+  missing and never touched again (the `theme` command recolours them). To take
+  the repo's current version of one, move yours aside and apply.
 
-Migrating from an older athome, where it owned these files whole: the first
-apply recognises the old body (by its "managed by chezmoi" header) and swaps it
-for the one line, dropping only lines some athome version wrote and keeping
-whatever you or a tool added in or around it. An existing
-`~/.gitconfig` is left exactly as it is, old athome settings included; they
-match `~/.config/git/config`, and you can delete them from `~/.gitconfig` so
-later repo changes are not shadowed. Run `chezmoi init` before that apply when
-chezmoi warns that the config template changed.
+Migrating from an older athome, where it owned these files whole: `athome init`
+and `athome update` first look at what chezmoi last wrote. An include target you
+never touched becomes the include stub (the old body is in the backup folder); one
+you edited keeps your edit and gains the include. The old `~/.zshrc` and
+`~/.ssh/config` bodies are dropped line by line, keeping every line you or a tool
+added in or around them. An old `config.toml` of mise, jj, grofe or podman that you
+never touched goes to the backup folder; an edited one stays and is reported, and
+note that mise's `config.toml` outranks its `conf.d`. An untouched
+`~/.config/nvim` is marked with `.athome`; a config of your own is left alone and
+reported (`nvim: your own config, athome's not installed`).
 
-Every other file under `home/` is athome's, whole, which the next section is about.
-Some of those are files a tool can write too, so an apply would undo such a
-write: `~/.zshenv` (rustup adds `. "$HOME/.cargo/env"`), `~/.config/mise/config.toml`
-(`mise use -g`), `~/.config/gh/config.yml` (`gh config set`),
-`~/.config/zed/settings.json` (Zed's settings UI), `~/.config/opencode/opencode.json`
-and `~/.config/containers/containers.conf`. Capture such a change with `mise run
-save`, or move it somewhere the tool also reads that athome does not manage.
+Every other file under `home/` is athome's, whole. If you edit one live, the next
+apply replaces it, and a copy of your edit is first moved to the backup folder
+(`athome status` lists `backed up your edit: <path>`). The tools without an include
+mechanism (starship, gh, bat, bottom, lazygit, zed, opencode and a few more) are
+in this group, so keep their settings in the repo or capture them with `mise run
+save`.
 
 ## Managing drift (don't lose live edits!)
 
 chezmoi's source of truth is the **repo** (`home/…`); `apply` renders source →
-`$HOME`. If you edit a **managed** file live (e.g. `~/.config/nvim/init.lua` — it
-*is* managed), the repo does NOT update, and the next `mise run apply` / `czu`
-will **overwrite your live edit with the repo's version**. Two safe workflows:
+`$HOME`. If you edit a **managed** file live (e.g. `~/.config/starship.toml`), the
+repo does NOT update, and the next `mise run apply` / `czu` replaces your live edit
+with the repo's version; the replaced copy is in the backup folder. Two safe workflows:
 
-- **Edit the source** (preferred): `cze ~/.config/nvim/init.lua` (= `chezmoi
+- **Edit the source** (preferred): `cze ~/.config/starship.toml` (= `chezmoi
   edit`) opens the *source* file and auto-applies on save → then commit + push.
 - **Capture a live edit back**: after editing live, run **`mise run save`** (=
   `chezmoi re-add` + diff) to pull it into the source → commit + push.

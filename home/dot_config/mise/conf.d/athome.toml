@@ -1,0 +1,219 @@
+# ~/.config/mise/conf.d/athome.toml, managed by chezmoi. A mise config.toml of
+# your own outranks this drop-in.
+# Global tool versions — overridden per-project by .mise.toml
+#
+# mise is the single cross-platform installer for ALL portable tooling on both
+# macOS and Linux: language runtimes + modern CLI utilities. The OS package
+# managers (nb on macOS, yay on Arch) only handle GUI apps, desktop/system
+# packages, fonts, libraries, and OS-integrated tools — see
+# home/.chezmoidata/packages.yaml.
+#
+# Bare names resolve via mise's built-in registry (usually an aqua/ubi backend)
+# — this is what kills the old per-OS name-translation table (choose vs
+# choose-rust, jj vs jujutsu, taplo vs taplo-cli, go-task's `task`, tealdeer's
+# `tldr`). Explicit `cargo:` entries are for tools not in the registry.
+#
+# NOTE: Python is intentionally absent. Use `uv` for all Python concerns
+# (versions, venvs, deps, tools). See ~/.zsh/exports.zsh + aliases.zsh.
+
+[tools]
+# ── Install accelerator ──────────────────────────────────────────────────────
+# cargo-binstall makes mise fetch PREBUILT binaries for every cargo-backend tool
+# (the explicit `cargo:` entries below AND any bare name the registry resolves to
+# cargo, e.g. tokei) instead of `cargo install` compiling from source. mise auto-
+# detects and uses it when present. Without it a fresh bootstrap source-compiles
+# Rust CLIs — tokei alone took ~5min under the e2e's qemu emulation. It's itself a
+# prebuilt registry tool, so installing it is fast. run_after_06 installs it FIRST
+# so it's available before the other cargo tools resolve.
+cargo-binstall = "latest"
+
+# ── Language runtimes ────────────────────────────────────────────────────────
+node    = "lts"
+go      = "latest"
+rust    = "latest"
+deno    = "latest"
+bun     = "latest"
+
+# ── Modern CLI: search / view / navigate ────────────────────────────────────
+ripgrep    = "latest"   # rg
+fd         = "latest"
+bat        = "latest"
+"cargo:eza" = "latest"  # registry's asdf plugin pulls cargo-quickinstall URLs that 404 (darwin/arm64), and eza ships no darwin release binaries → cargo (binstall-accelerated)
+fzf        = "latest"
+zoxide     = "latest"
+"github:yorukot/superfile" = "latest"  # spf — TUI file manager (replaced yazi); github backend (not in registry)
+"cargo:navi" = "latest"  # cheatsheet (aqua lacks darwin/arm64; ubi asset mismatch → cargo)
+glow       = "latest"          # markdown viewer
+"github:RivoLink/leaf" = "latest"  # leaf — markdown previewer TUI (TOC sidebar, search, mermaid/latex); not in registry, ships bare per-platform binaries
+"cargo:tealdeer" = "latest"  # `tldr` client (not in registry)
+
+# ── Modern CLI: text / data wrangling ───────────────────────────────────────
+jq         = "latest"
+yq         = "latest"   # jq for YAML
+sd         = "latest"   # sed alternative
+"github:pemistahl/grex" = "latest"   # grex — regex generator (see the ubi note below)
+choose     = "latest"   # field selector (was choose / choose-rust)
+ast-grep   = "latest"   # structural search/rewrite
+lychee     = "latest"   # link/URL checker for docs+markdown. Was pinned to 0.24.2 only because that is what the live config happened to hold; nothing depends on that version.
+
+# ── Modern CLI: system / inspection ─────────────────────────────────────────
+"github:bootandy/dust" = "latest"   # dust — du (see the ubi note below)
+duf        = "latest"        # df
+"cargo:procs" = "latest"   # ps (not in registry)
+bottom     = "latest"        # btm — top
+hexyl      = "latest"        # hex viewer
+"github:sharkdp/hyperfine" = "latest"   # hyperfine — benchmarking (see the ubi note below)
+tokei      = "latest"        # LoC counter
+watchexec  = "latest"        # file-watch runner
+viddy      = "latest"        # modern watch(1)
+
+# ── Pinned to the ubi backend, not the registry (2026-09-28) ─────────────────
+# mise's aqua registry entry for each of these resolves to the x86_64 macOS
+# asset on an arm64 Mac, even though upstream publishes an arm64 or universal
+# build. The result is a tool that installs cleanly, passes every check, and
+# then dies on first use with "Bad CPU type in executable" on any Apple Silicon
+# machine without Rosetta. That failure is invisible until someone runs the
+# command, which for `dust` meant a broken `du` alias nobody noticed.
+#
+# The github backend reads the release assets and matches the HOST TRIPLE at
+# install time, so these lines are not an arm64 choice: the same line installs
+# the right thing on every machine. Verified by installing from this exact spec
+# on three hosts:
+#
+#   macOS arm64    Mach-O arm64        runs
+#   Linux arm64    ELF ARM aarch64     runs
+#   Linux x86_64   ELF x86-64          runs
+#
+# All five publish assets for every platform in use here, x86_64 and arm64
+# Linux included, so an x86 machine needs no separate handling.
+# dust/grex/hyperfine get aarch64-apple-darwin on Apple Silicon; usage and
+# marksman ship universal macOS binaries.
+#
+# github: rather than ubi:, which does the same job. mise deprecated the ubi
+# backend and removes it in 2027.1.0, pointing at github: as the replacement,
+# and the seven github: entries elsewhere in this file already use it.
+#
+# Scoped to macOS arm64, as far as anything here can tell. Installing all 55
+# binary-backend tools from this config inside Linux containers gave 54
+# matching binaries and zero mismatches on BOTH x86_64 and arm64, so the
+# registry only gets it wrong for Apple Silicon.
+#
+# Not an out-of-date mise, either: 2026.9.15, the current release, still picks
+# the x86_64 asset for a bare `dust` on macOS arm64. Upgrading will not fix it,
+# which is why these are pinned rather than left to catch up.
+#
+# Same class of problem as the difftastic pin below: the registry lags what
+# upstream actually ships. Retry the bare names once mise's registry catches
+# up, and check the result with: file $(mise which <tool>)
+
+# opencode (AI coding agent, alternative front end to Claude Code). Here rather
+# than hand-installed because the hand-install broke in a way nothing reported:
+# the binary at ~/.opencode/bin/opencode failed `codesign --verify` with "code
+# or signature have been modified", so macOS SIGKILLed it at launch. It exited
+# 137 with no output, its logs stopped dead in January, and every config change
+# made for it was therefore inert. The mise copy verifies clean and runs.
+opencode   = "latest"
+
+# Markdown to PDF, used by ~/.local/bin/md2pdf and nvim's :ToPdf. pandoc parses
+# the markdown, typst sets the page. Chosen over a LaTeX or headless-browser
+# pipeline because both of those are enormous: texlive is gigabytes and stamps a
+# LaTeX accent on everything, a headless Chromium is ~200 MB to render a page of
+# text. These two are a few MB each and start instantly. Styling lives in
+# dot_config/md2pdf/github.typ.
+pandoc     = "latest"
+typst      = "latest"
+
+# ── Git / VCS ────────────────────────────────────────────────────────────────
+lazygit    = "latest"
+# PINNED DELIBERATELY (2026-09-23). 0.71.0 exists but mise cannot install it:
+# upstream started embedding the version in the asset name
+# (difft-0.71.0-aarch64-apple-darwin.tar.gz) while mise's aqua registry still
+# asks for difft-aarch64-apple-darwin.tar.gz, so `mise upgrade` fails with
+# "no asset found". Pinned to the last version that resolves, so upgrades stop
+# erroring. Retry "latest" once the aqua registry catches up.
+difftastic = "0.69.0"   # difft
+jj         = "latest"   # Jujutsu (was jj / jujutsu)
+"cargo:worktrunk" = "latest"  # wt — git-worktree manager built for parallel Claude Code / dev sessions (binary: wt). Not in the mise registry → cargo (binstall-accelerated). Config: dot_config/worktrunk/config.toml; shell init: dot_zsh/completions.zsh.
+# gitleaks is NOT here — it's native (packages.yaml). The global git pre-commit
+# hook shells out to `gitleaks` and runs in contexts where mise isn't activated
+# (IDE git integration, scripts, the bootstrap itself); a mise shim wouldn't be
+# on PATH there and the secret scan would silently skip. Load-bearing → native.
+
+# NOTE: rbw (Bitwarden CLI) is deliberately NOT here. It's the load-bearing
+# secrets tool and ships as a fast official package (brew core + Arch extra),
+# so it lives in packages.yaml — a cargo: source-compile on every fresh machine
+# would be slow and a single point of failure for direnv/VPN secrets.
+
+# 1Password CLI (binary: op) — for 1Password vaults (e.g. work/client vaults);
+# personal secrets stay in Bitwarden/rbw, this sits alongside. Unlike rbw it IS
+# in the mise registry (aqua:1password/cli), so it installs as a portable binary
+# cross-platform with no per-OS pkg/repo dance. `op signin` / `op read` at runtime.
+"1password-cli" = "latest"
+
+# ── Terminal / shell environment ─────────────────────────────────────────────
+direnv     = "latest"          # per-dir env (init in completions.zsh)
+starship   = "latest"          # cross-shell prompt (replaced oh-my-zsh/dogenpunk). Config: dot_config/starship.toml; init in completions.zsh
+chezmoi    = "latest"          # dotfile manager (also self-bootstrapped by bootstrap.sh)
+gum        = "latest"          # shell-script UI
+just       = "latest"          # command runner
+"cargo:just-lsp" = "latest"  # LSP for justfiles (not in registry)
+"github:jdx/usage" = "latest"   # usage — CLI-spec engine powering mise's dynamic shell completion (e.g. `mise run <tab>` task names); ubi-pinned, see the note below
+task       = "latest"          # go-task (binary `task`)
+"github:ivaaaan/smug" = "latest"  # tmux session manager — drives the cockpit bootstrap (not in registry). github backend (ubi was deprecated in mise 2026.4.0 → github:owner/repo).
+
+# ── HTTP / containers / k8s / CI ─────────────────────────────────────────────
+xh         = "latest"   # HTTPie-like client
+"github:mr-karan/doggo" = "latest"   # modern dig. registry's aqua entry expects doggo_<ver>_Darwin_arm64 assets; upstream renamed to doggo-darwin-aarch64 → github backend
+croc       = "latest"   # relay file transfer
+lazydocker = "latest"
+helm       = "latest"   # k8s package manager
+"aqua:int128/kubelogin" = "latest"  # kubectl oidc-login (AKS/Entra). Was pinned to 1.36.3 only because it was added straight to the live config and captured here verbatim. If an AKS/Entra cluster ever needs a specific oidc-login, re-pin it deliberately and say so here.
+jqp        = "latest"   # interactive jq playground
+act        = "latest"   # run GitHub Actions locally
+
+# ── GitHub terminal UIs ──────────────────────────────────────────────────────
+# gh itself is NOT here — it's a NATIVE package (packages.yaml) so it's present
+# before mise runs and so mise's github backend can read `gh auth token` to
+# avoid the anonymous 60-req/hr rate limit (a mise-installed gh would be a
+# cycle). These two TUIs read gh's stored token (`gh auth login`), so no API
+# tokens live in their configs; they're portable Go binaries pulled straight
+# from GitHub releases via mise's github backend (verifies checksums + SLSA
+# provenance). gh-dash binds `T` to launch gh-enhance/ENHANCE in a new tmux
+# window — see .chezmoitemplates/gh-dash/config.yml.
+"github:dlvhdr/gh-dash"    = "latest"   # gh-dash — PR/issue dashboard TUI (binary: gh-dash)
+"github:dlvhdr/gh-enhance" = "latest"   # ENHANCE — GitHub Actions TUI (binary: gh-enhance)
+"github:gammons/slk"       = "latest"   # slk — Slack TUI; browser-session auth, tokens in ~/.local/share/slk/tokens (never tracked)
+
+# ── Formatters / linters (nvim conform + our own configs) ────────────────────
+ruff       = "latest"   # Python linter + formatter
+taplo      = "latest"   # TOML formatter (was taplo / taplo-cli)
+stylua     = "latest"   # Lua formatter
+shfmt      = "latest"   # shell formatter (pre-commit shellcheck pairs with it)
+actionlint = "latest"   # GitHub Actions YAML linter
+# Stuck at 0.46.0 (2026-09-23): mise's go backend fails this one with a bare
+# "go exited with non-zero status", while `go install ...@latest` run by hand
+# succeeds. The installed 0.46.0 works fine and is on PATH, so this is a broken
+# UPGRADE path, not a broken tool. Left on "latest" so it self-heals if mise
+# fixes the backend.
+"go:golang.org/x/tools/cmd/goimports" = "latest"  # Go formatter for nvim conform, cross-platform (Arch's go-tools was Linux-only)
+
+# ── LSP servers (nvim built-in vim.lsp.enable; replaces mason.nvim) ───────────
+# nvim's lsp.lua enables each only if its binary is on PATH, so a box that hasn't
+# run `mise install` yet just skips it. lua_ls/marksman resolve via the registry;
+# the node servers via the npm backend (node is installed above). Heavier
+# toolchain-tied servers (gopls, rust_analyzer) stay commented until needed —
+# the runtimes (go, rust) are already here. clangd needs LLVM → native if ever.
+lua-language-server                = "latest"  # lua_ls
+"github:artempyanykh/marksman"        = "latest"  # marksman (markdown); ubi-pinned, see the note below
+ty                                 = "latest"  # Astral ty — Python type checker + LSP (replaces pyright; pairs with ruff)
+"npm:typescript-language-server"   = "latest"  # ts_ls
+"npm:bash-language-server"         = "latest"  # bashls
+"npm:vscode-langservers-extracted" = "latest"  # jsonls (vscode-json-language-server)
+"npm:yaml-language-server"         = "latest"  # yamlls
+# "go:golang.org/x/tools/gopls"    = "latest"  # gopls — uncomment for Go work
+# rust-analyzer                    = "latest"  # rust_analyzer — uncomment for Rust work
+
+[settings]
+experimental         = true
+verbose              = false
+trusted_config_paths = ["~/personal", "~/work", "~/sidebiz"]

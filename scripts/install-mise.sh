@@ -54,7 +54,7 @@ repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 # Skip if it's already active anywhere ~/.zshrc sources (athome's completions.zsh
 # activates it once dotfiles are deployed) — avoids a duplicate line. Uses the
 # absolute mise path so it works even before ~/.local/bin is on PATH. It is only
-# a pre-bootstrap stopgap: the marker comment lets chezmoi's ~/.zshrc modify_
+# a pre-bootstrap stopgap: the marker comment lets athome's files sync (internal/files) on ~/.zshrc
 # script drop the line again once ~/.zsh/athome.zsh takes over.
 rc="$HOME/.zshrc"
 if grep -rqs "mise activate zsh" "$rc" "$HOME/.zsh" 2>/dev/null; then

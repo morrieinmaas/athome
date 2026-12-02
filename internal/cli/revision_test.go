@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,12 +19,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/morrieinmaas/athome/internal/machines"
 	"github.com/morrieinmaas/athome/internal/run"
 	"github.com/morrieinmaas/athome/internal/run/runtest"
 	"github.com/morrieinmaas/athome/internal/steps"
 )
 
-const altScreenExit = "\x1b[?1049l"
+// leftAltScreen checks that the last entry into the alt screen is followed by an exit.
+func leftAltScreen(t *testing.T, out string) {
+	t.Helper()
+	if in, left := strings.LastIndex(out, "\x1b[?1049h"), strings.LastIndex(out, "\x1b[?1049l"); in < 0 || left < in {
+		t.Errorf("the alt screen was not left: %q", out)
+	}
+}
 
 var revAnsi = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 
@@ -183,9 +191,7 @@ func TestHomeQuitExit(t *testing.T) {
 			if code := s.wait(); code != 0 {
 				t.Errorf("exit %d, want 0", code)
 			}
-			if !strings.HasSuffix(s.text(), altScreenExit) {
-				t.Errorf("the output does not end with the alt-screen exit: %q", s.text())
-			}
+			leftAltScreen(t, s.text())
 		})
 	}
 }
@@ -204,6 +210,12 @@ func TestCtrlCExit(t *testing.T) {
 			s.keys("enter", "enter") // init, then Machine type: the Hostname input is focused
 		},
 		"review": func(r *rev, s *session) { s.keys("enter"); s.toReview() },
+		"finished run": func(r *rev, s *session) {
+			s.keys("enter")
+			s.toReview()
+			s.keys("enter")
+			s.waitText("q/esc exit", 3*time.Second)
+		},
 		"progress": func(r *rev, s *session) {
 			stepList = blockingSteps
 			s.keys("enter")
@@ -221,9 +233,7 @@ func TestCtrlCExit(t *testing.T) {
 			if code := s.wait(); code != 130 {
 				t.Errorf("exit %d, want 130", code)
 			}
-			if !strings.HasSuffix(s.text(), altScreenExit) {
-				t.Errorf("the output does not end with the alt-screen exit: %q", s.text())
-			}
+			leftAltScreen(t, s.text())
 		})
 	}
 }
@@ -244,9 +254,7 @@ func TestSigtermExit(t *testing.T) {
 			if code := s.wait(); code != c.want {
 				t.Errorf("exit %d, want %d", code, c.want)
 			}
-			if !strings.HasSuffix(s.text(), altScreenExit) {
-				t.Errorf("the output does not end with the alt-screen exit: %q", s.text())
-			}
+			leftAltScreen(t, s.text())
 		})
 	}
 }
@@ -408,7 +416,7 @@ func TestInitFromHomeExits(t *testing.T) {
 	if strings.Contains(out[summary:], "not set up") {
 		t.Error("home was shown after the summary")
 	}
-	end := strings.LastIndex(s.text(), altScreenExit)
+	end := strings.LastIndex(s.text(), "\x1b[?1049l")
 	if end < 0 || !strings.Contains(s.text()[end:], "athome: applied") {
 		t.Error("the summary does not come after the alt-screen exit")
 	}
@@ -462,4 +470,28 @@ func TestProgressFailure(t *testing.T) {
 		s.keys("q")
 		s.wait()
 	})
+}
+
+// A second update from home must not see the re-exec markers of the first.
+func TestUpdateClearsReexecMarkers(t *testing.T) {
+	revSandbox(t)
+	t.Setenv("ATHOME_FROM_HOME", "1")
+	t.Setenv("ATHOME_UPDATE_REEXEC", "1")
+	stdinIsTTY = func() bool { return false }
+	Main([]string{"update", "--yes"}, io.Discard, io.Discard)
+	for _, k := range []string{"ATHOME_FROM_HOME", "ATHOME_UPDATE_REEXEC"} {
+		if v := os.Getenv(k); v != "" {
+			t.Errorf("%s = %q after the update", k, v)
+		}
+	}
+}
+
+// An inventory that cannot be read reaches the machines screen as an error.
+func TestMachinesInfoShowsAnUnreadableInventory(t *testing.T) {
+	r := revSandbox(t)
+	os.MkdirAll(filepath.Dir(machines.Path(r.home)), 0o755)
+	os.WriteFile(machines.Path(r.home), []byte("[[[ not toml"), 0o644)
+	if info := machinesInfo(r.home); info.Err == "" || len(info.Rows) != 0 {
+		t.Errorf("info = %+v, want an Err", info)
+	}
 }

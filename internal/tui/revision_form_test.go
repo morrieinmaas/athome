@@ -19,7 +19,7 @@ var stepRe = regexp.MustCompile(`Step (\d)/5 · ([^\n]+?)\s*(\n|$)`)
 
 // AC9: every visible group of the init form shows its step header.
 func TestStepHeaders(t *testing.T) {
-	f := newFormState(Seed{}).buildForm(context.Background())
+	f := formOf(newFormState(Seed{}).plan(context.Background()))
 	f.Update(tea.WindowSizeMsg{Width: 100, Height: 60})
 	f.Init()
 	names := []string{"Machine", "Identity", "Keys and secrets", "Network", "Extras"}
@@ -391,7 +391,7 @@ func TestReviewDiscard(t *testing.T) {
 		t.Fatalf("esc must ask first:\n%s", plain(m.View()))
 	}
 	m, cmd = pressOne(m, "y")
-	if !quits(cmd) || m.(*reviewModel).exitCode() != 0 {
+	if !quits(cmd) || m.(*reviewModel).choice != "quit" {
 		t.Errorf("y must quit with exit 0 (quit=%v)", quits(cmd))
 	}
 }

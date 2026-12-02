@@ -25,10 +25,6 @@ var (
 	runHome     = tui.RunHome
 )
 
-// accessible reports whether the user asked for line prompts (ATHOME_ACCESSIBLE=1):
-// no full-screen view, anywhere a run could use one.
-func accessible() bool { return os.Getenv("ATHOME_ACCESSIBLE") == "1" }
-
 const checkTimeout = 5 * time.Second
 
 // useTUI: init shows the form when it would prompt, unless --plain or ATHOME_PLAIN asks for lines.
@@ -163,7 +159,7 @@ func runInitTUI(env *steps.Env, o initOpts, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	var rep steps.Report
-	if accessible() {
+	if tui.Accessible() {
 		rep, err = execute(ctx, env, stepList())
 	} else {
 		wire, release := progressWire(env)
@@ -205,7 +201,7 @@ func progressWire(env *steps.Env) (wire func(around func(func())), release func(
 
 // useUpdateTUI: update shows the progress view when it would prompt, on a terminal.
 func useUpdateTUI(yes bool) bool {
-	return isInteractive(yes, stdinIsTTY()) && stdoutIsTTY() && !accessible()
+	return isInteractive(yes, stdinIsTTY()) && stdoutIsTTY() && !tui.Accessible()
 }
 
 // runHomeScreen is `athome` on a terminal: the home screen, then what it picks.
@@ -215,7 +211,7 @@ func runHomeScreen(stdout, stderr io.Writer) int {
 	defer stop()
 	for {
 		home, _ := os.UserHomeDir()
-		res, err := runHome(ctx, os.Stdin, os.Stdout, homeInfo(home), machinesInfo(home, stderr))
+		res, err := runHome(ctx, os.Stdin, os.Stdout, homeInfo(home), machinesInfo(home))
 		if err != nil {
 			fmt.Fprintf(stderr, "athome: %v\n", err)
 			return exitError

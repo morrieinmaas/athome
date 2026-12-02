@@ -2,12 +2,15 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"io"
 	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/exp/teatest"
 
 	"github.com/morrieinmaas/athome/internal/steps"
@@ -20,7 +23,7 @@ func TestProgressGolden(t *testing.T) {
 		states = append(states, "")
 	}
 	m := progressWith(t, states...)
-	m.setElapsed(7 * time.Second)
+	m.start, m.stop = time.Now(), time.Now().Add(7*time.Second)
 	v := plain(resize(m, 80, 24).View())
 	for _, want := range []string{"3/12", "00:07", "done", "failed", "skipped"} {
 		if !strings.Contains(v, want) {
@@ -59,8 +62,27 @@ func TestProgressCancelPrompt(t *testing.T) {
 		t.Fatalf("esc must ask first:\n%s", plain(m.View()))
 	}
 	m, cmd = pressOne(m, "y")
-	if r.ctx.Err() == nil || !quits(cmd) || m.(*progressModel).exitCode() != 130 {
-		t.Errorf("y must cancel with exit 130 (cancelled=%v quit=%v code=%d)", r.ctx.Err() != nil, quits(cmd), m.(*progressModel).exitCode())
+	if r.ctx.Err() == nil || !quits(cmd) || !m.(*progressModel).canceled {
+		t.Errorf("y must cancel the run (cancelled=%v quit=%v)", r.ctx.Err() != nil, quits(cmd))
+	}
+}
+
+// ctrl-c always cancels, at the prompt and after a finished run too.
+func TestProgressCtrlCCancelsEverywhere(t *testing.T) {
+	for name, setup := range map[string]func(m *progressModel) tea.Model{
+		"at the prompt": func(m *progressModel) tea.Model { return press(m, "q") },
+		"after a run":   func(m *progressModel) tea.Model { m.Update(doneMsg{}); return m },
+	} {
+		r := newProgressRun(context.Background(), &steps.Env{}, []steps.Step{{Name: "a"}})
+		m := resize(setup(resize(r.m, 80, 24).(*progressModel)), 80, 24)
+		_, cmd := pressOne(m, "ctrl+c")
+		if !quits(cmd) || r.ctx.Err() == nil {
+			t.Errorf("%s: ctrl-c must cancel and quit (quit=%v cancelled=%v)", name, quits(cmd), r.ctx.Err() != nil)
+		}
+		if !m.(*progressModel).canceled {
+			t.Errorf("%s: the run must end as a cancel (exit 130)", name)
+		}
+		r.cancel()
 	}
 }
 
@@ -105,4 +127,21 @@ func TestProgressSuspend(t *testing.T) {
 	if v := plain(final.View()); !strings.Contains(v, "2/2") {
 		t.Errorf("the counter after the suspend:\n%s", v)
 	}
+}
+
+// RunProgress leaves the alt screen it entered, with ctrl-c as with q.
+func TestRunProgressLeavesAltScreen(t *testing.T) {
+	out := &syncBuf{}
+	list := []steps.Step{fake("a", false, func(context.Context, *steps.Env) error { return nil })}
+	pr, pw := io.Pipe()
+	go func() {
+		for !strings.Contains(out.String(), "q/esc exit") {
+			time.Sleep(10 * time.Millisecond)
+		}
+		pw.Write([]byte("\x03"))
+	}()
+	if _, err := RunProgress(context.Background(), pr, out, &steps.Env{}, list, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("ctrl-c after the run: err = %v, want a cancel", err)
+	}
+	leftAltScreen(t, out.String())
 }

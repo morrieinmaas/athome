@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -248,7 +249,7 @@ func TestBackOneLevel(t *testing.T) {
 func TestBackOneLevelProgress(t *testing.T) {
 	done := func() *progressModel {
 		m := progressWith(t, "done", "done")
-		m.setFromHome(true)
+		m.fromHome = true
 		m2, cmd := m.Update(doneMsg{})
 		if cmd != nil {
 			t.Fatal("a finished run must stay on screen until a key")
@@ -261,8 +262,8 @@ func TestBackOneLevelProgress(t *testing.T) {
 	}
 	m := done()
 	_, cmd = pressOne(m, "q")
-	if !quits(cmd) || m.exitCode() != 0 {
-		t.Errorf("q must exit 0 (quit=%v code=%d)", quits(cmd), m.exitCode())
+	if !quits(cmd) || m.canceled || m.backHome {
+		t.Errorf("q must leave with the run's own result (quit=%v)", quits(cmd))
 	}
 }
 
@@ -390,5 +391,38 @@ func TestUnicodeAlign(t *testing.T) {
 	}
 	if len(offsets) != 3 || offsets[0] != offsets[1] || offsets[1] != offsets[2] {
 		t.Errorf("the host column starts at cell offsets %v, want one offset", offsets)
+	}
+}
+
+// An unreadable inventory is an error on the screen, not an empty inventory.
+func TestMachinesShowsInventoryError(t *testing.T) {
+	out := plain(resize(newMachines(MachinesInfo{Err: "machines: bad toml"}), 80, 24).View())
+	if !strings.Contains(out, "machines: bad toml") || strings.Contains(out, "no machines yet") {
+		t.Errorf("want the error and not 'no machines yet':\n%s", out)
+	}
+}
+
+// At 50 columns the footer takes two lines and the body still fits.
+func TestMachinesNarrow(t *testing.T) {
+	var rows []MachineRow
+	for i := 0; i < 20; i++ {
+		rows = append(rows, MachineRow{Name: fmt.Sprintf("box%02d", i)})
+	}
+	ls := viewLines(resize(newMachines(MachinesInfo{Rows: rows}), 50, 12).View())
+	if len(ls) != 12 || !strings.Contains(strings.Join(ls[10:], " "), "ctrl-c quit") || !strings.Contains(plain(strings.Join(ls, "\n")), "> add") {
+		t.Errorf("%d lines, want 12 with the menu and a two line footer:\n%s", len(ls), strings.Join(ls, "\n"))
+	}
+}
+
+// Accessible mode: an aborted run is a quit, an input that ends is not an error.
+func TestAccessibleEndsCleanly(t *testing.T) {
+	t.Setenv("ATHOME_ACCESSIBLE", "1")
+	if _, err := RunForm(context.Background(), strings.NewReader(""), io.Discard, Seed{}); errors.Is(err, ErrQuit) || err != nil {
+		t.Errorf("EOF: err = %v, want answers and no error", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := RunForm(ctx, strings.NewReader("1\n"), io.Discard, Seed{}); !errors.Is(err, ErrQuit) {
+		t.Errorf("cancelled: err = %v, want ErrQuit", err)
 	}
 }

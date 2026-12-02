@@ -54,9 +54,7 @@ func TestRunHomeReturnsTheChoice(t *testing.T) {
 	if err != nil || got.Choice != "init" {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if !strings.HasSuffix(out.String(), "\x1b[?1049l") {
-		t.Errorf("the output does not end with the alt-screen exit: %q", out.String())
-	}
+	leftAltScreen(t, out.String())
 }
 
 func TestRunHomeCtrlCIsInterrupted(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 
@@ -134,17 +135,12 @@ var runProgram = func(ctx context.Context, m tea.Model, opts ...tea.ProgramOptio
 	return p.Run()
 }
 
-// leaveAltScreen ends the output with the alt-screen exit. bubbletea ends it
-// with a show-cursor after the exit, so what the terminal last got is not the exit.
-func leaveAltScreen(out io.Writer) { io.WriteString(out, "\x1b[?1049l") }
-
 // runApp runs the root program in the alt screen. An interrupted program, by
 // ctrl-c or by ctx, ends as "interrupted".
 func runApp(ctx context.Context, in io.Reader, out io.Writer, cfg appConfig) (endState, error) {
 	cfg.Ctx = ctx
 	a := newApp(cfg)
 	_, err := runProgram(ctx, a, tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen())
-	leaveAltScreen(out)
 	switch {
 	case errors.Is(err, tea.ErrInterrupted) || ctx.Err() != nil:
 		return endState{choice: "interrupted"}, nil
@@ -174,11 +170,15 @@ func RunHome(ctx context.Context, in io.Reader, out io.Writer, info HomeInfo, ma
 	return HomeResult{Choice: end.choice, Machines: end.machines}, nil
 }
 
+// Accessible reports whether the user asked for line prompts (ATHOME_ACCESSIBLE=1):
+// no full-screen view anywhere a run could use one.
+func Accessible() bool { return os.Getenv("ATHOME_ACCESSIBLE") == "1" }
+
 // RunForm shows the init form and its review, and returns the answers keyed as
 // chezmoi's [data]. Ctrl-c or a signal gives ErrQuit; discarding on review gives
 // ErrDiscarded. With ATHOME_ACCESSIBLE=1 it asks line by line instead.
 func RunForm(ctx context.Context, in io.Reader, out io.Writer, seed Seed) (map[string]string, error) {
-	if os.Getenv("ATHOME_ACCESSIBLE") == "1" {
+	if Accessible() {
 		return runAccessible(ctx, in, out, seed)
 	}
 	end, err := runApp(ctx, in, out, appConfig{Start: "init", Seed: seed})
@@ -206,8 +206,11 @@ func runAccessible(ctx context.Context, in io.Reader, out io.Writer, seed Seed) 
 			continue
 		}
 		f := huh.NewForm(g.huhGroup()).WithAccessible(true).WithInput(in).WithOutput(out).WithTheme(huhTheme())
-		if err := f.RunWithContext(ctx); err != nil {
+		switch err := f.RunWithContext(ctx); {
+		case errors.Is(err, huh.ErrUserAborted) || ctx.Err() != nil:
 			return nil, ErrQuit
+		case err != nil:
+			return nil, fmt.Errorf("line prompts: %w", err)
 		}
 	}
 	return s.answers(), nil

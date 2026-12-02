@@ -62,9 +62,6 @@ type reviewModel struct {
 
 func newReview(s *formState) *reviewModel { return &reviewModel{entries: s.reviewEntries()} }
 
-// exitCode: discarding the answers is a normal quit.
-func (m *reviewModel) exitCode() int { return 0 }
-
 func (m *reviewModel) Init() tea.Cmd { return nil }
 
 func (m *reviewModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

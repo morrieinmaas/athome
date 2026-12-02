@@ -111,9 +111,6 @@ func (g group) huhGroup() *huh.Group {
 	return hg
 }
 
-// buildForm is the whole init form: every group of the five steps.
-func (s *formState) buildForm(ctx context.Context) *huh.Form { return formOf(s.plan(ctx)) }
-
 func formOf(plan []group) *huh.Form {
 	groups := make([]*huh.Group, len(plan))
 	for i, g := range plan {

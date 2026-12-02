@@ -87,8 +87,7 @@ type progressModel struct {
 	rep      steps.Report
 	err      error
 	start    time.Time
-	stop     time.Time     // when the run ended
-	shown    time.Duration // a fixed elapsed time, for tests
+	stop     time.Time // when the run ended
 	size
 }
 
@@ -99,22 +98,6 @@ func (m *progressModel) Init() tea.Cmd {
 		return nil
 	})
 }
-
-func (m *progressModel) setFromHome(v bool)         { m.fromHome = v }
-func (m *progressModel) setElapsed(d time.Duration) { m.shown = d }
-
-// exitCode is the exit status the run ended with: 130 cancelled, 1 failed.
-func (m *progressModel) exitCode() int {
-	switch {
-	case m.canceled:
-		return exitCancelled
-	case m.finished && m.err != nil && !errors.Is(m.err, steps.ErrUpdateCancelled):
-		return 1
-	}
-	return 0
-}
-
-const exitCancelled = 130
 
 func (m *progressModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.resized(msg) {
@@ -152,15 +135,13 @@ func (m *progressModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *progressModel) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch {
+	case isCtrlC(msg):
+		return m.cancelRun()
 	case m.asking:
 		if matches(msg, keyYes) {
 			return m.cancelRun()
 		}
 		m.asking = false
-	case isCtrlC(msg) && !m.finished:
-		return m.cancelRun()
-	case isCtrlC(msg):
-		return m, tea.Quit
 	case matches(msg, keyLog):
 		m.showLog = !m.showLog
 	case !m.finished && matches(msg, keyEsc):
@@ -181,9 +162,6 @@ func (m *progressModel) cancelRun() (tea.Model, tea.Cmd) {
 }
 
 func (m *progressModel) elapsed() time.Duration {
-	if m.shown > 0 {
-		return m.shown
-	}
 	end := m.stop
 	if end.IsZero() {
 		end = time.Now()
@@ -400,8 +378,6 @@ func (r *progressRun) result(runErr error) (steps.Report, error) {
 	switch {
 	case r.m.backHome:
 		return r.m.rep, ErrBackHome
-	case errors.Is(runErr, tea.ErrInterrupted): // an external SIGINT, like Ctrl-C in the view
-		return r.m.rep, fmt.Errorf("run canceled: %w", context.Canceled)
 	case runErr != nil:
 		return r.m.rep, runErr
 	case r.m.canceled:
@@ -423,11 +399,10 @@ func RunProgress(ctx context.Context, in io.Reader, out io.Writer, env *steps.En
 	r := newProgressRun(ctx, env, list)
 	defer r.cancel()
 	r.m.fromHome = ctx.Value(fromHomeKey{}) != nil
-	p := tea.NewProgram(r.m, tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen())
+	p := tea.NewProgram(r.m, tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithoutSignalHandler())
+	defer context.AfterFunc(ctx, p.Quit)() // a signal cancels ctx; the caller maps it to its exit status
 	r.start(p, wire)
 	_, runErr := p.Run()
 	r.running.Store(false)
-	rep, err := r.result(runErr) // prints the run log: the screen is already gone
-	leaveAltScreen(out)
-	return rep, err
+	return r.result(runErr)
 }

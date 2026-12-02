@@ -75,6 +75,9 @@ func parseUpdate(args []string, stdout, stderr io.Writer) (o updateOpts, target 
 // home screen, or the old binary's re-exec) goes back there when it is done.
 func runUpdateCmd(args []string, stdout, stderr io.Writer) int {
 	code, backHome := runUpdate(args, stdout, stderr, os.Getenv("ATHOME_FROM_HOME") == "1")
+	// Both mark this process as the re-exec'd one; a later update from home must not see them.
+	os.Unsetenv("ATHOME_FROM_HOME")
+	os.Unsetenv("ATHOME_UPDATE_REEXEC")
 	if backHome {
 		return runHomeScreen(stdout, stderr)
 	}

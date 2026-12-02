@@ -16,6 +16,7 @@ type MachineRow struct{ Name, Host, State string }
 // MachinesInfo is what the machines view shows: the inventory rows and the
 // athome tag a new machine gets ("" asks). User is the add form's default user.
 type MachinesInfo struct {
+	Err  string // the inventory could not be read: shown instead of the rows
 	Rows []MachineRow
 	Tag  string
 	User string
@@ -124,24 +125,27 @@ func (m *machinesModel) updatePick(msg tea.Msg) {
 func (m *machinesModel) View() string {
 	st := newStyles()
 	header := []string{st.title.Render("machines")}
-	back := quitHelp("back")
+	foot := footer(m.w, keyMove, keySelect, quitHelp("back"), keyCtrlC)
 	switch m.stage {
 	case "pick":
-		body := append([]string{m.pending + " which machine?"}, window(cursorLines(m.picks, m.pick), m.pick, m.room(3))...)
-		return frame(m.h, header, body, footer(m.w, keyMove, keySelect, back, keyCtrlC))
+		body := append([]string{m.pending + " which machine?"}, window(cursorLines(m.picks, m.pick), m.pick, m.room(len(header)+len(foot)+1))...)
+		return frame(m.h, header, body, foot)
 	case "confirm":
 		body := []string{fmt.Sprintf("remove %s? This revokes its GitHub keys [y/N]", m.picks[m.pick])}
 		return frame(m.h, header, body, footer(m.w, withHelp(keyYes, "y", "confirm"), withHelp(keyEsc, "n/esc/q", "back"), keyCtrlC))
 	}
 	menu := cursorLines(m.actions, m.cursor)
 	var body []string
-	if len(m.info.Rows) == 0 {
+	switch {
+	case m.info.Err != "":
+		body = append([]string{st.bad.Render(m.info.Err), ""}, menu...)
+	case len(m.info.Rows) == 0:
 		body = append([]string{st.dim.Render("no machines yet"), ""}, menu...)
-	} else {
-		room := m.room(len(header) + len(menu) + 2) // the separator and the footer
+	default:
+		room := m.room(len(header) + len(foot) + len(menu) + 1) // and the separator
 		body = append(append(m.listing(room), ""), menu...)
 	}
-	return frame(m.h, header, body, footer(m.w, keyMove, keySelect, back, keyCtrlC))
+	return frame(m.h, header, body, foot)
 }
 
 // listing renders the rows as aligned columns, cut to room lines with a note

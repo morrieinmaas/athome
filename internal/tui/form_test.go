@@ -144,7 +144,7 @@ func TestFormSeedLockedKeptAndDefaults(t *testing.T) {
 	if got["machineType"] != "personal" || got["useBitwarden"] != "true" {
 		t.Errorf("defaults missing: %v", got)
 	}
-	st.buildForm(context.Background()) // builds with a locked field without panicking
+	formOf(st.plan(context.Background())) // builds with a locked field without panicking
 }
 
 func TestFormDropsGithubIdWhenHandleChanges(t *testing.T) {

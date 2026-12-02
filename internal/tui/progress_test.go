@@ -136,20 +136,6 @@ func TestProgressFailureLKeyTogglesLog(t *testing.T) {
 	}
 }
 
-// Ctrl-C after a failure only leaves the view: the step's error comes back, not a cancel.
-func TestProgressCtrlCAfterFailureReturnsStepError(t *testing.T) {
-	boom := errors.New("boom")
-	list := []steps.Step{fake("broken", false, func(context.Context, *steps.Env) error { return boom })}
-	r, tm := startProgress(t, context.Background(), &steps.Env{}, list, nil)
-	waitOutput(t, tm, "q/esc exit")
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
-	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
-	_, err := r.result(nil)
-	if !errors.Is(err, boom) || errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want the step error and not a cancel", err)
-	}
-}
-
 func TestProgressCtrlCCancels(t *testing.T) {
 	list := []steps.Step{fake("slow", false, func(ctx context.Context, _ *steps.Env) error {
 		<-ctx.Done()
@@ -213,20 +199,6 @@ func TestRunProgressSuccess(t *testing.T) {
 	}
 	if env.Log != nil || env.Events != nil {
 		t.Error("env not restored")
-	}
-}
-
-// An external SIGINT makes p.Run return tea.ErrInterrupted; that is a cancel, not a failure.
-func TestProgressInterruptedIsCancel(t *testing.T) {
-	list := []steps.Step{fake("a", false, func(context.Context, *steps.Env) error { return nil })}
-	r := newProgressRun(context.Background(), &steps.Env{}, list)
-	tm := teatest.NewTestModel(t, r.m, teatest.WithInitialTermSize(80, 24))
-	r.start(tm.GetProgram(), nil)
-	waitOutput(t, tm, "q/esc exit")
-	tm.Type("q")
-	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
-	if _, err := r.result(tea.ErrInterrupted); !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want one wrapping context.Canceled", err)
 	}
 }
 

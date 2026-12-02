@@ -14,10 +14,15 @@ refute() { local d="$1"; shift; if "$@" >/dev/null 2>&1; then printf '  \033[31m
 
 echo "== teardown assertions (after teardown --all --execute) =="
 
-# ── Tool layer + managed dotfiles must be GONE ──
+# in_backup <path relative to $HOME>: teardown moved it to a backup folder, it did not delete it.
+in_backup() { compgen -G "$HOME/.local/state/athome/backup/*/$1" >/dev/null; }
+
+# ── Tool layer + managed dotfiles must be GONE (athome-owned paths and created stubs moved to backup) ──
 refute "athome binary removed"           test -e "$HOME/.local/bin/athome"
 refute "managed athome.zsh removed"         test -f "$HOME/.zsh/athome.zsh"
-refute "managed git config removed"         test -f "$HOME/.config/git/config"
+check  "managed athome.zsh is in backup"    in_backup .zsh/athome.zsh
+refute "created git config stub removed"    test -f "$HOME/.config/git/config"
+check  "created git config stub in backup"  in_backup .config/git/config
 refute "generated chezmoi config removed"   test -d "$HOME/.config/chezmoi"
 refute "mise data removed"                  test -d "$HOME/.local/share/mise"
 refute "mise tools gone (direnv off PATH)"  command -v direnv
@@ -25,8 +30,8 @@ refute "zinit external removed"             test -d "$HOME/.local/share/zinit"
 refute "tmux plugins removed"               test -d "$HOME/.config/tmux/plugins"
 
 # ── USER DATA must SURVIVE (the safety guard) ──
-check  "your .zshrc kept (modify_ target)"  test -f "$HOME/.zshrc"
-check  "your .gitconfig kept (modify_)"     test -f "$HOME/.gitconfig"
+check  "your .zshrc kept, or its created stub is in backup"      bash -c 'test -f "$HOME/.zshrc" || compgen -G "$HOME/.local/state/athome/backup/*/.zshrc"'
+check  "your .gitconfig kept, or its created stub is in backup"  bash -c 'test -f "$HOME/.gitconfig" || compgen -G "$HOME/.local/state/athome/backup/*/.gitconfig"'
 check  "secrets .env file preserved"        test -f "$HOME/.secrets/canary/.env"
 check  "project-dir file preserved"         test -f "$HOME/personal/canary-repo/keepme"
 check  "source repo preserved"              test -f "$HOME/athome/scripts/bootstrap.sh"

@@ -109,7 +109,7 @@ func TestUpdateStepNames(t *testing.T) {
 	for _, s := range steps.Update() {
 		names = append(names, s.Name)
 	}
-	if !reflect.DeepEqual(names, []string{"self", "source", "config", "apply", "mise"}) {
+	if !reflect.DeepEqual(names, []string{"self", "source", "config", "files-migrate", "apply", "files-sync", "mise"}) {
 		t.Fatalf("steps: %v", names)
 	}
 }

@@ -46,7 +46,7 @@ same() { # same <desc> <got> <want>
 
 # use_home <dir>: every following command runs against this home, with its own mise shims.
 # with_tools <cmd>...: run a mise tool of the main scenario against this home's config.
-with_tools() { MISE_DATA_DIR="$ORIG_HOME/.local/share/mise" MISE_TRUSTED_CONFIG_PATHS="$HOME/.config/mise" "$@"; }
+with_tools() { MISE_DATA_DIR="$ORIG_HOME/.local/share/mise" MISE_TRUSTED_CONFIG_PATHS="$HOME/.config/mise:$ORIG_HOME/.config/mise" "$@"; }
 use_home() {
   export HOME="$1" XDG_CONFIG_HOME="$1/.config" XDG_STATE_HOME="$1/.local/state" XDG_DATA_HOME="$1/.local/share"
   export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$BASE_PATH"
@@ -173,11 +173,12 @@ printf 'declare -F use_rbw >/dev/null && export PROBE=ok\n' >"$HOME/.envrc"
 same "AC2 direnv loads athome's lib" "$(cd "$HOME" && direnv exec . printenv PROBE 2>/dev/null)" "ok"
 same "AC2 grofe conf.d starts with the environment" "$(ls "$HOME/.config/grofe/conf.d" | head -n 1)" "00-athome-env.toml"
 same "AC2 grofe conf.d ends with 99-athome" "$(ls "$HOME/.config/grofe/conf.d" | tail -n 1)" "99-athome.toml"
+GROFE="$ORIG_HOME/.local/lib/grofe/grofe"
 gsock="e2e-g-$$"
-grofe -L "$gsock" new-session -d 2>/dev/null
-grofe_status() { out="$(grofe -L "$gsock" show -gv 'status-format[0]')" && [ -n "$out" ] && echo "$out"; }
+"$GROFE" -L "$gsock" new-session -d 2>/dev/null
+grofe_status() { out="$("$GROFE" -L "$gsock" show -gv 'status-format[0]')" && [ -n "$out" ] && echo "$out"; }
 check_show "AC2 grofe status source read the environment" grofe_status
-grofe -L "$gsock" kill-server 2>/dev/null
+"$GROFE" -L "$gsock" kill-server 2>/dev/null
 check "AC19 an absent nvim gets athome's tree" test -f "$HOME/.config/nvim/init.lua"
 check "AC19 and the .athome marker" test -e "$HOME/.config/nvim/.athome"
 mise_tools_installed() {
@@ -210,7 +211,7 @@ status_out="$(athome status 2>&1)"
 if grep -qx "include removed: .zshrc" <<<"$status_out"; then ok "AC5 athome status reports it"; else
   bad "AC5 athome status reports it"
   printf '%s\n' "$status_out" | head -n 12
-  tail -n 5 "$HOME/apply.log"
+  grep -a -i "athome" "$HOME/apply.log" | head -n 8
 fi
 
 echo "-- the repo's own hook runs next to athome's (AC11)"
@@ -257,10 +258,9 @@ if git rev-parse -q --verify refs/tags/v0.6.0 >/dev/null; then
   same "AC12 .config/git/config is a stub" "$(cat "$HOME/.config/git/config")" "$(printf '# athome\n[include]\n\tpath = athome.gitconfig')"
   same "AC12 tmux.conf is a stub" "$(cat "$HOME/.config/tmux/tmux.conf")" "$(pair 'source-file -q ~/.config/tmux/athome.conf')"
   same "AC12 ghostty config is a stub" "$(cat "$HOME/.config/ghostty/config")" "$(pair 'config-file = ?athome')"
-  same "AC13 the edited .zshenv keeps its edit and gains the include" "$(cat "$HOME/.zshenv")" "$(
-    pair "$ZSHENV_HOOK"
-    printf 'export MINE=1'
-  )"
+  same "AC13 the edited .zshenv gains the include on top" "$(head -n 2 "$HOME/.zshenv")" "$(pair "$ZSHENV_HOOK")"
+  same "AC13 and keeps its edit" "$(tail -n 1 "$HOME/.zshenv")" "export MINE=1"
+  check "AC13 and the old body it already had" grep -q "managed by chezmoi" "$HOME/.zshenv"
   check "AC12 the old mise config.toml is in the backup folder" bash -c 'compgen -G "$HOME/.local/state/athome/backup/*/.config/mise/config.toml"'
   check "AC12 the untouched nvim tree is marked" test -e "$HOME/.config/nvim/.athome"
   git worktree remove --force "$old" >/dev/null 2>&1

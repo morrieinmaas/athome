@@ -181,6 +181,8 @@ grofe_status() {
   local out
   out="$("$GROFE" -L "$gsock" show -gv 'status-format[0]' 2>&1)" && [ -n "$out" ] && return 0
   echo "start: [$grofe_start] show: [$out] fragments: $(ls "$HOME/.config/grofe/conf.d" | tr '\n' ' ')"
+  "$GROFE" -L "$gsock" show-environment -g 2>&1 | grep -a CANOPY | head -n 4
+  "$GROFE" -L "$gsock" show -g 2>&1 | grep -a -i "status" | head -n 12
   return 1
 }
 check_show "AC2 grofe status source read the environment" grofe_status

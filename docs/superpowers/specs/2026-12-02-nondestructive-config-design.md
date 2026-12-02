@@ -40,7 +40,7 @@ Status: draft, 2026-12-02. Issue: to be linked.
 - symlinks: `~/.claude/skills`, `~/.config/opencode/skills`.
 - single-user tool configs: `~/.config/md2pdf/github.typ`.
 - nvim: `~/.config/nvim/**`, only while it is absent or carries the marker `~/.config/nvim/.athome`.
-- drop-ins: mise `conf.d/athome.toml`, jj `conf.d/athome.toml`, `containers.conf.d/athome.conf`, `registries.conf.d/athome.conf`, direnv `lib/athome.sh`, grofe `conf.d/99-athome.toml`, `noctalia/athome.toml`, `environment.d/athome.conf`.
+- drop-ins: mise `conf.d/athome.toml`, jj `conf.d/athome.toml`, `containers.conf.d/athome.conf`, `registries.conf.d/athome.conf`, direnv `lib/athome.sh`, grofe `conf.d/00-athome-env.toml` and `conf.d/99-athome.toml`, `noctalia/athome.toml`, `environment.d/athome.conf`.
 - create-once files (`create_`: gh-dash, slk, niri, qt5ct, qt6ct): written only when missing, then the user's.
 
 ### State and lock
@@ -135,7 +135,7 @@ Status: draft, 2026-12-02. Issue: to be linked.
 - git: `~/.config/git/config` becomes a user file whose include is `[include] path = athome.gitconfig`; the body moves to `athome.gitconfig`.
 - git hooks: the global hooks in `~/.config/git/hooks` run the repo's own `.git/hooks/<name>` after their own checks.
 - grofe: the fragment is `~/.config/grofe/conf.d/99-athome.toml`, so it sorts after canopy's file.
-- grofe: `99-athome.toml` holds the compat-identity keys and the `[environment]` table.
+- grofe: `conf.d/00-athome-env.toml` holds the `[environment]` table, so it loads before every canopy fragment (`20-canopy-*`) that reads those paths; `99-athome.toml` holds `compat-identity` and the rest.
 - grofe: `config.toml` and `user.toml` follow the drop-in migration rule.
 - mise: `run_after_06-setup-mise.sh` checks `~/.config/mise/conf.d/athome.toml` and runs `mise trust` on it.
 - fish, kitty and sudoers.d are not managed.
@@ -143,7 +143,7 @@ Status: draft, 2026-12-02. Issue: to be linked.
 ### Deletes
 
 - A delete of a config target under `$HOME` moves it to `~/.local/state/athome/backup/<UTC timestamp>/<path relative to $HOME>`.
-- Go uses `files.Backup`; shell scripts use `athome_backup` from `.chezmoitemplates/backup.sh`, with the same layout.
+- Go uses `files.Backup`; shell scripts use `athome_backup` from `.chezmoitemplates/backup.sh`, with the same layout. The shell helper exists because `run_before_20` can run before the binary is installed; both are tested against the same layout (`TestBackupLayout`, `test/files-sync.bats`).
 - A second backup within the same second gets a `-N` suffix on the timestamp folder.
 - `.chezmoiremove` is replaced by `run_before_04-retire-targets.sh`, which moves `~/.config/yazi`, `~/.config/nvim/lua/config/lazy.lua` and `~/.config/nvim/lazy-lock.json` to backup.
 - The nvim files move only when the tree carries `.athome`.
@@ -180,7 +180,7 @@ Status: draft, 2026-12-02. Issue: to be linked.
 | `~/.config/tmux/tmux.conf` | full overwrite (stub) | include `source-file -q ~/.config/tmux/athome.conf` |
 | `~/.config/ghostty/config` | full overwrite | include `config-file = ?athome`; `athome` ends with `config-file = ?local` |
 | `~/.config/canopy/user.conf` | full overwrite | include `source-file -q ~/.config/canopy/athome.conf` |
-| `~/.config/grofe/config.toml`, `user.toml` | full overwrite | `conf.d/99-athome.toml`; old files migrated |
+| `~/.config/grofe/config.toml`, `user.toml` | full overwrite | `conf.d/00-athome-env.toml` + `conf.d/99-athome.toml`; old files migrated |
 | `~/.config/mise/config.toml` | full overwrite | `conf.d/athome.toml`; old file migrated |
 | `~/.config/jj/config.toml` | full overwrite | `conf.d/athome.toml`; old file migrated |
 | `~/.config/containers/containers.conf` | full overwrite | `containers.conf.d/athome.conf`; old file migrated |
@@ -347,7 +347,7 @@ Layers: `files`, `status`, `teardown`, `steps` and `cli` are Go unit tests in `i
 - `test/e2e/verify-user-files.sh` (AC1): a seeded home with user content in every inventory target; after `athome init --config`, each seed file is a subsequence of the result (diff per file).
 - `test/e2e/verify-user-files.sh` (AC2): empty home; `.zshrc`, `.zshenv`, `.config/git/config`, `tmux.conf`, ghostty `config` and canopy `user.conf` each equal `# athome` plus their inventory include line.
 - `test/e2e/verify-user-files.sh` (AC2): empty home; `git config --get url.git@github.com:.pushInsteadOf` prints `https://github.com/`, `zsh -ic 'whence -w theme'` prints `theme: command`, `tmux -L t -f ~/.config/tmux/tmux.conf start \; show-environment -g CANOPY_STORE` prints `CANOPY_STORE=$HOME/.local/share/canopy`.
-- `test/e2e/verify-user-files.sh` (AC2): empty home; `jj config list --user` and `podman info` exit 0 and show the `athome.toml` / `athome.conf` keys; a `.envrc` of `declare -F use_rbw >/dev/null && export PROBE=ok` gives `direnv exec . printenv PROBE` = `ok`; `ls ~/.config/grofe/conf.d | tail -1` prints `99-athome.toml`.
+- `test/e2e/verify-user-files.sh` (AC2): empty home; `jj config list --user` and `podman info` exit 0 and show the `athome.toml` / `athome.conf` keys; a `.envrc` of `declare -F use_rbw >/dev/null && export PROBE=ok` gives `direnv exec . printenv PROBE` = `ok`; `ls ~/.config/grofe/conf.d | tail -1` prints `99-athome.toml`, `ls ~/.config/grofe/conf.d | head -1` prints `00-athome-env.toml`, and `grofe show-environment -g CANOPY_STORE` (private socket) prints the canopy path.
 - `test/user-files.bats` (AC2, AC4): ghostty `config` is the pair `# athome` / `config-file = ?athome`, and the rendered `athome` file's last line is `config-file = ?local`.
 - `test/e2e/verify-user-files.sh` (AC4): `core.editor = vi` below the git include gives `vi`; `set -g status-position top` below the tmux include makes `show -g status-position` print `status-position top`; `export EDITOR=nano` below the zsh hook gives `nano`.
 - `test/e2e/verify-user-files.sh` (AC8): `[default]\nregion = us-east-1\n` stays after init.

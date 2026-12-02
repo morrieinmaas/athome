@@ -11,6 +11,7 @@ export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/nanobrew/prefix
 ROOT="$PWD"
 BASE_PATH="$PATH"
 ORIG_HOME="$HOME"
+export ORIG_HOME
 
 fail=0
 ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
@@ -35,15 +36,15 @@ same() { # same <desc> <got> <want>
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 # use_home <dir>: every following command runs against this home, with its own mise shims.
+# with_tools <cmd>...: run a mise tool of the main scenario against this home's config.
+with_tools() { MISE_DATA_DIR="$ORIG_HOME/.local/share/mise" MISE_TRUSTED_CONFIG_PATHS="$HOME/.config/mise" "$@"; }
 use_home() {
   export HOME="$1" XDG_CONFIG_HOME="$1/.config" XDG_STATE_HOME="$1/.local/state" XDG_DATA_HOME="$1/.local/share"
-  export MISE_DATA_DIR="$ORIG_HOME/.local/share/mise"
-  export PATH="$HOME/.local/bin:$MISE_DATA_DIR/shims:$BASE_PATH"
+  export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$BASE_PATH"
 }
 leave_home() {
   unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME
   export HOME="$ORIG_HOME" PATH="$BASE_PATH"
-  unset MISE_DATA_DIR
 }
 fresh_home() {
   local d
@@ -53,10 +54,13 @@ fresh_home() {
   [ ! -d "$ORIG_HOME/.local/share/canopy" ] || ln -s "$ORIG_HOME/.local/share/canopy" "$d/.local/share/canopy"
 }
 
-init_home() { athome init --config "$ROOT/test/e2e/bootstrap.toml" --machine personal --non-interactive >"$HOME/init.log" 2>&1 || {
-  bad "athome init failed, see $HOME/init.log"
-  tail -n 20 "$HOME/init.log"
-}; }
+init_home() {
+  athome init --config "$ROOT/test/e2e/bootstrap.toml" --machine personal --non-interactive >"$HOME/init.log" 2>&1 || {
+    bad "athome init failed, see $HOME/init.log"
+    tail -n 20 "$HOME/init.log"
+  }
+  grep -a -i "warning" "$HOME/init.log" | head -n 5
+}
 
 # pair <include line>: the marker line plus the include line.
 pair() { printf '# athome\n%s\n' "$1"; }
@@ -153,7 +157,7 @@ same "AC2 tmux loads athome's settings" \
   "$(tmux -L "$sock" -f "$HOME/.config/tmux/tmux.conf" new-session -d \; show-environment -g CANOPY_STORE 2>&1)" \
   "CANOPY_STORE=$HOME/.local/share/canopy"
 tmux -L "$sock" kill-server 2>/dev/null
-check "AC2 jj reads the drop-in" jj config list --user
+check "AC2 jj reads the drop-in" with_tools jj config list --user
 check "AC2 podman has its drop-in" test -f "$HOME/.config/containers/containers.conf.d/athome.conf"
 printf 'declare -F use_rbw >/dev/null && export PROBE=ok\n' >"$HOME/.envrc"
 (cd "$HOME" && direnv allow . 2>/dev/null)
@@ -168,7 +172,7 @@ check "AC19 an absent nvim gets athome's tree" test -f "$HOME/.config/nvim/init.
 check "AC19 and the .athome marker" test -e "$HOME/.config/nvim/.athome"
 check "AC20 mise installs every tool of conf.d/athome.toml" bash -c '
   tools="$(awk "/^\\[tools\\]/ { on = 1; next } /^\\[/ { on = 0 } on && /=/ { gsub(/[\" ]/, \"\", \$1); print \$1 }" "$HOME/.config/mise/conf.d/athome.toml")"
-  [ -n "$tools" ] && installed="$(mise ls --installed)" && for t in $tools; do grep -qF "${t#*:}" <<<"$installed" || exit 1; done'
+  [ -n "$tools" ] && installed="$(MISE_DATA_DIR="$ORIG_HOME/.local/share/mise" MISE_TRUSTED_CONFIG_PATHS="$HOME/.config/mise" mise ls --installed)" && for t in $tools; do grep -qF "${t#*:}" <<<"$installed" || exit 1; done'
 
 echo "-- a setting below the include beats athome's (AC4)"
 printf '[core]\n\teditor = vi\n' >>"$HOME/.config/git/config"

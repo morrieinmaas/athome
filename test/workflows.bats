@@ -49,13 +49,17 @@ block() {
 # go test runs about GOMAXPROCS packages at a time, so two waves of hung
 # packages must each reach the 5m test timeout before the 20m job limit.
 @test "go test jobs have a 20m job limit and a 5m test timeout" {
-  for f in "$WF/go.yml" "$WF/release.yml"; do
-    run block '  test:' "$f"
-    grep -qx '    timeout-minutes: 20' <<<"$output" || { echo "$f: job limit"; return 1; }
-    grep -qx '      - run: go test -timeout 5m ./...' <<<"$output" || { echo "$f: test timeout"; return 1; }
-    # every go test in the job, not just one of them
-    ! grep 'go test' <<<"$output" | grep -vq -- '-timeout 5m' || { echo "$f: a go test without -timeout 5m"; return 1; }
-  done
+  f="$WF/go.yml"
+  run block '  test:' "$f"
+  grep -qx '    timeout-minutes: 20' <<<"$output" || { echo "$f: job limit"; return 1; }
+  grep -qx '      - run: go test -timeout 5m ./...' <<<"$output" || { echo "$f: test timeout"; return 1; }
+  # every go test in the job, not just one of them
+  ! grep 'go test' <<<"$output" | grep -vq -- '-timeout 5m' || { echo "$f: a go test without -timeout 5m"; return 1; }
+}
+
+@test "a release runs go.yml's tests, not its own copy" {
+  grep -qx '  workflow_call:' "$WF/go.yml"
+  [ "$(block '  test:' "$WF/release.yml")" = "    uses: ./.github/workflows/go.yml" ]
 }
 
 @test "secrets-scan still runs on a push to any branch" {

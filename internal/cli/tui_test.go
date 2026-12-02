@@ -332,7 +332,15 @@ func TestDiscardOnReviewPageExits0AndWritesNothing(t *testing.T) {
 		fields int
 	}{{"Step 1/5", 2}, {"Step 2/5", 5}, {"Step 3/5", 6}, {"Step 4/5", 2}, {"Step 5/5", 7}} {
 		waitFor(page.title)
-		pw.WriteString(strings.Repeat("\r", page.fields))
+		for range page.fields { // one enter at a time: the next one waits for the screen to change
+			seen := len(out.String())
+			pw.WriteString("\r")
+			for deadline := time.Now().Add(10 * time.Second); len(out.String()) == seen; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the screen did not change after enter in %s", page.title)
+				}
+			}
+		}
 	}
 	waitFor("enter apply")
 	pw.WriteString("q")

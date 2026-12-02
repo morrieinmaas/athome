@@ -8,49 +8,7 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	tea "github.com/charmbracelet/bubbletea"
 )
-
-func TestReviewPageQuitKeys(t *testing.T) {
-	for k, want := range map[string]string{"q": "quit", "ctrl+c": "quit", "enter": "apply", "b": "back", "esc": ""} {
-		m := &reviewModel{}
-		var msg tea.KeyMsg
-		switch k {
-		case "ctrl+c":
-			msg = tea.KeyMsg{Type: tea.KeyCtrlC}
-		case "enter":
-			msg = tea.KeyMsg{Type: tea.KeyEnter}
-		case "esc":
-			msg = tea.KeyMsg{Type: tea.KeyEsc}
-		default:
-			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
-		}
-		m.Update(msg)
-		if m.choice != want {
-			t.Errorf("key %q: choice %q, want %q", k, m.choice, want)
-		}
-	}
-}
-
-func TestFormReviewKeys(t *testing.T) {
-	for key, want := range map[string]string{"enter": "apply", "b": "back", "q": "quit"} {
-		m := &reviewModel{}
-		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
-		if key == "enter" {
-			msg = tea.KeyMsg{Type: tea.KeyEnter}
-		}
-		m.Update(msg)
-		if m.choice != want {
-			t.Errorf("%s -> %q want %q", key, m.choice, want)
-		}
-	}
-	m := &reviewModel{}
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-	if m.choice != "quit" {
-		t.Error("ctrl-c does not quit")
-	}
-}
 
 func TestFormQuitAtFirstPage(t *testing.T) {
 	_, err := RunForm(context.Background(), strings.NewReader("\x03"), &strings.Builder{}, Seed{Values: map[string]string{}})
@@ -139,17 +97,27 @@ func runLockedToReview(t *testing.T, ctx context.Context) (*syncBuf, *os.File, c
 	pw2.WriteString("\r")
 	waitFor("Network")
 	pw2.WriteString("\r")
-	waitFor("enter apply, b back to edit, q quit")
+	waitFor("enter apply")
 	return out, pw2, done
 }
 
 func TestFormReviewQuitKey(t *testing.T) {
-	_, pw, done := runLockedToReview(t, context.Background())
+	out, pw, done := runLockedToReview(t, context.Background())
 	pw.WriteString("q")
+	waitFor := func(want string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.String(), want); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %q", want)
+			}
+		}
+	}
+	waitFor("discard answers? [y/N]")
+	pw.WriteString("y")
 	select {
 	case err := <-done:
-		if !errors.Is(err, ErrQuit) {
-			t.Fatalf("err = %v, want ErrQuit", err)
+		if !errors.Is(err, ErrDiscarded) {
+			t.Fatalf("err = %v, want ErrDiscarded", err)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("RunForm did not return after q on the review page")
@@ -202,12 +170,4 @@ func TestFormCancelOnPageIsQuit(t *testing.T) {
 		t.Fatal("RunForm did not return after the context was cancelled")
 	}
 	pr.Close()
-}
-
-// esc clears a select's filter, so it must not quit the form.
-func TestEscDoesNotQuitForm(t *testing.T) {
-	keys := quitKeys.Quit.Keys()
-	if len(keys) != 1 || keys[0] != "ctrl+c" {
-		t.Errorf("quit keys = %v, want only ctrl+c", keys)
-	}
 }

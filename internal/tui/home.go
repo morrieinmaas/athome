@@ -1,85 +1,85 @@
 package tui
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"io"
-	"strings"
+	"slices"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 type HomeInfo struct {
-	Version, Commit, Repo, MachineType, Hostname, Handle string
-	SetUp                                                bool
-	KeysReminder                                         string // shown when set: rotation is due
+	Version, MachineType, Hostname, Handle string
+	SetUp                                  bool
+	KeysReminder                           string // shown when set: rotation is due
 }
 
-var homeChoices = []string{"init", "update", "machines", "quit"}
-
+// homeModel is the first screen. A machine that is not set up offers init, one
+// that is offers update (the default) and init; both offer machines.
 type homeModel struct {
 	info   HomeInfo
+	items  []string
 	cursor int
-	choice string
+	choice string // "init", "update", "machines" or "quit", once picked
+	size
+}
+
+func newHome(info HomeInfo) *homeModel {
+	m := &homeModel{info: info, items: []string{"init", "machines"}}
+	if info.SetUp {
+		m.items = []string{"init", "update", "machines"}
+		m.cursor = slices.Index(m.items, "update")
+	}
+	return m
 }
 
 func (m *homeModel) Init() tea.Cmd { return nil }
 
 func (m *homeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	k, ok := msg.(tea.KeyMsg)
-	if !ok {
+	if m.resized(msg) {
 		return m, nil
 	}
-	switch k.String() {
-	case "up", "k":
-		m.cursor = (m.cursor + len(homeChoices) - 1) % len(homeChoices)
-	case "down", "j", "tab":
-		m.cursor = (m.cursor + 1) % len(homeChoices)
-	case "enter":
-		m.choice = homeChoices[m.cursor]
+	m.cursor = moveCursor(msg, m.cursor, len(m.items))
+	switch {
+	case matches(msg, keyEnter):
+		m.choice = m.items[m.cursor]
+		if m.choice == "machines" {
+			return m, nil // the app opens it
+		}
 		return m, tea.Quit
-	case "q", "ctrl+c", "esc":
+	case matches(msg, keyEsc):
 		m.choice = "quit"
 		return m, tea.Quit
 	}
 	return m, nil
 }
 
-func (m *homeModel) View() string {
-	var b strings.Builder
-	i := m.info
-	fmt.Fprintf(&b, "athome %s (%s)\n", i.Version, i.Commit)
-	fmt.Fprintf(&b, "repo: %s\n\n", i.Repo)
+func (m *homeModel) header() []string {
+	st, i := newStyles(), m.info
+	title := fmt.Sprintf("athome %s · not set up", i.Version)
 	if i.SetUp {
-		fmt.Fprintf(&b, "machine type: %s\nhostname: %s\ngithub handle: %s\n\n", i.MachineType, i.Hostname, i.Handle)
-	} else {
-		b.WriteString("not set up\n\n")
+		title = fmt.Sprintf("athome %s · %s · %s · @%s", i.Version, i.MachineType, i.Hostname, i.Handle)
 	}
+	head := []string{st.title.Render(title)}
 	if i.KeysReminder != "" {
-		b.WriteString(i.KeysReminder + "\n\n")
+		head = append(head, st.warn.Render(i.KeysReminder))
 	}
-	for n, c := range homeChoices {
-		cur := "  "
-		if n == m.cursor {
-			cur = "> "
-		}
-		b.WriteString(cur + c + "\n")
-	}
-	return b.String()
+	return head
 }
 
-// RunHome shows the home screen and returns "init", "update", "machines" or "quit".
-func RunHome(in io.Reader, out io.Writer, info HomeInfo) (string, error) {
-	m := &homeModel{info: info}
-	if _, err := runProgram(context.Background(), m, tea.WithInput(in), tea.WithOutput(out)); err != nil {
-		if errors.Is(err, tea.ErrInterrupted) {
-			return "quit", nil
+func (m *homeModel) View() string {
+	body := cursorLines(m.items, m.cursor)
+	return frame(m.h, m.header(), body, footer(m.w, keyMove, keySelect, quitHelp("quit"), keyCtrlC))
+}
+
+// cursorLines marks the cursor item with "> ".
+func cursorLines(items []string, cursor int) []string {
+	st := newStyles()
+	out := make([]string, len(items))
+	for i, it := range items {
+		out[i] = "  " + it
+		if i == cursor {
+			out[i] = st.cursor.Render("> ") + it
 		}
-		return "", err
 	}
-	if m.choice == "" {
-		m.choice = "quit"
-	}
-	return m.choice, nil
+	return out
 }

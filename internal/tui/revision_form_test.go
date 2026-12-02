@@ -71,7 +71,7 @@ func send(tm *teatest.TestModel, keys ...string) {
 }
 
 func focused(m *initModel) (key string, value any) {
-	f := m.form.GetFocusedField()
+	f := m.host.form.GetFocusedField()
 	return f.GetKey(), f.GetValue()
 }
 

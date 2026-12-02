@@ -15,6 +15,7 @@ import (
 	"github.com/morrieinmaas/athome/internal/run"
 	"github.com/morrieinmaas/athome/internal/selfupdate"
 	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/morrieinmaas/athome/internal/tui"
 )
 
 // updateExec replaces the process with the freshly installed binary; nil means
@@ -70,21 +71,32 @@ func parseUpdate(args []string, stdout, stderr io.Writer) (o updateOpts, target 
 	return o, target, toGiven, exitOK, true
 }
 
-func runUpdate(args []string, stdout, stderr io.Writer) int {
+// runUpdateCmd is `athome update`. An update that was started from home (the
+// home screen, or the old binary's re-exec) goes back there when it is done.
+func runUpdateCmd(args []string, stdout, stderr io.Writer) int {
+	code, backHome := runUpdate(args, stdout, stderr, os.Getenv("ATHOME_FROM_HOME") == "1")
+	if backHome {
+		return runHomeScreen(stdout, stderr)
+	}
+	return code
+}
+
+// runUpdate runs the update; backHome says the user went on to the home screen.
+func runUpdate(args []string, stdout, stderr io.Writer, fromHome bool) (code int, backHome bool) {
 	o, target, toGiven, code, ok := parseUpdate(args, stdout, stderr)
 	if !ok {
-		return code
+		return code, false
 	}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
 		fmt.Fprintf(stderr, "athome update: %v\n", err)
-		return exitError
+		return exitError, false
 	}
 	repo, err := findRepoRoot(home)
 	if err != nil {
 		fmt.Fprintf(stderr, "athome update: %v\n", err)
-		return exitError
+		return exitError, false
 	}
 	r := newRunner()
 	ctx, stop := notifyContext(context.Background(), stopSignals...)
@@ -97,7 +109,7 @@ func runUpdate(args []string, stdout, stderr io.Writer) int {
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "athome update: %v\n", err)
-		return exitError
+		return exitError, false
 	}
 
 	env := &steps.Env{Run: r, Home: home, RepoRoot: repo, OS: runtime.GOOS, Log: stdout}
@@ -106,38 +118,44 @@ func runUpdate(args []string, stdout, stderr io.Writer) int {
 	}
 	defer env.RunCleanup()
 	bindCancel(ctx, env, stderr)
-	ctx = withUpdateOpts(ctx, target, toGiven, o.Yes)
+	ctx = withUpdateOpts(ctx, target, toGiven, o.Yes, fromHome)
 	var rep steps.Report
 	if useUpdateTUI(o.Yes) {
 		wire, release := progressWire(env)
 		defer release()
+		if fromHome {
+			ctx = tui.WithFromHome(ctx)
+		}
 		rep, err = runProgress(ctx, os.Stdin, os.Stdout, env, steps.Update(), wire)
+		if errors.Is(err, tui.ErrBackHome) {
+			return exitOK, true
+		}
 		if errors.Is(err, context.Canceled) {
-			return exitInterrupted
+			return interruptCode(), false
 		}
 	} else {
 		rep, err = steps.Execute(ctx, env, steps.Update())
 	}
 	if errors.Is(err, steps.ErrUpdateCancelled) {
-		return exitOK
+		return exitOK, fromHome
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "athome update: %v\n", err)
-		return exitError
+		return exitError, false
 	}
 	printSummary(stdout, rep)
-	return exitOK
+	return exitOK, false
 }
 
 // withUpdateOpts carries the resolved update options to the steps, with the
 // release base from ATHOME_RELEASE_BASE or selfupdate.DefaultBase.
-func withUpdateOpts(ctx context.Context, target string, toGiven, yes bool) context.Context {
+func withUpdateOpts(ctx context.Context, target string, toGiven, yes, fromHome bool) context.Context {
 	base := os.Getenv("ATHOME_RELEASE_BASE")
 	if base == "" {
 		base = selfupdate.DefaultBase
 	}
 	return steps.WithUpdate(ctx, steps.UpdateOpts{
-		Version: Version, Target: target, ToGiven: toGiven, Yes: yes, Base: base, Exec: updateExec,
+		Version: Version, Target: target, ToGiven: toGiven, Yes: yes, FromHome: fromHome, Base: base, Exec: updateExec,
 	})
 }
 

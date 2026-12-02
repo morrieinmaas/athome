@@ -25,6 +25,10 @@ var (
 	runHome     = tui.RunHome
 )
 
+// accessible reports whether the user asked for line prompts (ATHOME_ACCESSIBLE=1):
+// no full-screen view, anywhere a run could use one.
+func accessible() bool { return os.Getenv("ATHOME_ACCESSIBLE") == "1" }
+
 const checkTimeout = 5 * time.Second
 
 // useTUI: init shows the form when it would prompt, unless --plain or ATHOME_PLAIN asks for lines.
@@ -134,17 +138,20 @@ func importsSSHKey(o steps.Opts) bool {
 	return o.ImportSSHBW != "" || (o.ImportFrom != "" && o.ImportSSH)
 }
 
-// runInitTUI shows the form, then the progress view over the same step list.
+// runInitTUI shows the form, then the progress view over the same step list
+// (a plain run with line prompts in accessible mode).
 func runInitTUI(env *steps.Env, o initOpts, stdout, stderr io.Writer) int {
 	defer env.RunCleanup()
 	ctx, stop := notifyContext(context.Background(), stopSignals...)
 	defer stop()
 
 	ans, err := runForm(ctx, os.Stdin, os.Stdout, buildSeed(ctx, env, o, environMap()))
-	if errors.Is(err, tui.ErrQuit) {
-		return exitInterrupted
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, tui.ErrDiscarded):
+		return exitOK
+	case errors.Is(err, tui.ErrQuit):
+		return interruptCode()
+	case err != nil:
 		fmt.Fprintf(stderr, "athome init: %v\n", err)
 		return exitError
 	}
@@ -155,11 +162,16 @@ func runInitTUI(env *steps.Env, o initOpts, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "athome init: %v\n", err)
 		return exitError
 	}
-	wire, release := progressWire(env)
-	defer release()
-	rep, err := runProgress(ctx, os.Stdin, os.Stdout, env, stepList(), wire)
+	var rep steps.Report
+	if accessible() {
+		rep, err = execute(ctx, env, stepList())
+	} else {
+		wire, release := progressWire(env)
+		defer release()
+		rep, err = runProgress(ctx, os.Stdin, os.Stdout, env, stepList(), wire)
+	}
 	if errors.Is(err, context.Canceled) {
-		return exitInterrupted
+		return interruptCode()
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "athome init: %v\n", err)
@@ -193,34 +205,47 @@ func progressWire(env *steps.Env) (wire func(around func(func())), release func(
 
 // useUpdateTUI: update shows the progress view when it would prompt, on a terminal.
 func useUpdateTUI(yes bool) bool {
-	return isInteractive(yes, stdinIsTTY()) && stdoutIsTTY()
+	return isInteractive(yes, stdinIsTTY()) && stdoutIsTTY() && !accessible()
 }
 
-// runHomeScreen is `athome` on a terminal: the home screen, then init or update when chosen.
+// runHomeScreen is `athome` on a terminal: the home screen, then what it picks.
+// An update started there returns here when it is done.
 func runHomeScreen(stdout, stderr io.Writer) int {
-	info := tui.HomeInfo{Version: Version, Commit: Commit}
-	if home, err := os.UserHomeDir(); err == nil {
-		info.Repo, _ = findRepoRoot(home)
-		d := storedChezmoiData(home)
-		info.MachineType, info.Hostname, info.Handle = d["machineType"], d["hostname"], d["githubHandle"]
-		info.SetUp = info.MachineType != ""
-		info.KeysReminder = keysReminder(home, time.Now())
-	}
-	choice, err := runHome(os.Stdin, os.Stdout, info)
-	if err != nil {
-		fmt.Fprintf(stderr, "athome: %v\n", err)
-		return exitError
-	}
-	switch choice {
-	case "init":
-		return runInit(nil, stdout, stderr)
-	case "update":
-		return runUpdate(nil, stdout, stderr)
-	case "machines":
-		if code, back := runMachinesScreen(stdout, stderr); !back {
-			return code
+	ctx, stop := notifyContext(context.Background(), stopSignals...)
+	defer stop()
+	for {
+		home, _ := os.UserHomeDir()
+		res, err := runHome(ctx, os.Stdin, os.Stdout, homeInfo(home), machinesInfo(home, stderr))
+		if err != nil {
+			fmt.Fprintf(stderr, "athome: %v\n", err)
+			return exitError
 		}
-		return runHomeScreen(stdout, stderr)
+		switch res.Choice {
+		case "init":
+			return runInit(nil, stdout, stderr)
+		case "update":
+			if code, backHome := runUpdate(nil, stdout, stderr, true); !backHome {
+				return code
+			}
+		case "machines":
+			return runMachineAction(ctx, home, res.Machines, stdout, stderr)
+		case "interrupted":
+			return interruptCode()
+		default:
+			return exitOK
+		}
 	}
-	return exitOK
+}
+
+// homeInfo is what the home screen shows: the version and the stored answers.
+func homeInfo(home string) tui.HomeInfo {
+	info := tui.HomeInfo{Version: Version}
+	if home == "" {
+		return info
+	}
+	d := storedChezmoiData(home)
+	info.MachineType, info.Hostname, info.Handle = d["machineType"], d["hostname"], d["githubHandle"]
+	info.SetUp = info.MachineType != ""
+	info.KeysReminder = keysReminder(home, time.Now())
+	return info
 }

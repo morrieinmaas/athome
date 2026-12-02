@@ -22,7 +22,7 @@ func sampleState() *formState {
 }
 
 func machinesInfo() MachinesInfo {
-	return MachinesInfo{Listing: "box1  work/x  host1\nbox2  work/y  host2\n", Names: []string{"box1", "box2"}}
+	return MachinesInfo{Rows: []MachineRow{{"box1", "host1", "work/x"}, {"box2", "host2", "work/y"}}}
 }
 
 // progressWith builds a progress model with one row per state ("" is pending).
@@ -173,6 +173,7 @@ func TestHomeKeysReminder(t *testing.T) {
 // AC18: an empty inventory says so once and offers only add.
 func TestMachinesEmpty(t *testing.T) {
 	out := plain(resize(newMachines(MachinesInfo{}), 80, 24).View())
+	out = out[:strings.LastIndex(out, "\n")] // the footer lists keys, not menu items
 	if n := strings.Count(out, "no machines yet"); n != 1 {
 		t.Errorf("'no machines yet' appears %d times:\n%s", n, out)
 	}
@@ -326,13 +327,11 @@ func TestResize(t *testing.T) {
 
 // E3: at height 10 the list scrolls; header first, footer last, exactly 10 lines.
 func TestHeight10(t *testing.T) {
-	var names []string
-	var listing strings.Builder
+	var rows []MachineRow
 	for i := 0; i < 20; i++ {
-		names = append(names, fmt.Sprintf("box%02d", i))
-		fmt.Fprintf(&listing, "box%02d  work/x  host%d\n", i, i)
+		rows = append(rows, MachineRow{fmt.Sprintf("box%02d", i), fmt.Sprintf("host%d", i), "work/x"})
 	}
-	v := resize(newMachines(MachinesInfo{Listing: listing.String(), Names: names}), 80, 10).View()
+	v := resize(newMachines(MachinesInfo{Rows: rows}), 80, 10).View()
 	ls := viewLines(v)
 	if len(ls) != 10 {
 		t.Fatalf("view is %d lines, want 10:\n%s", len(ls), v)
@@ -344,11 +343,11 @@ func TestHeight10(t *testing.T) {
 
 // E9: 200 machines, 150 j: the cursor line is visible and the view fits.
 func TestLongList(t *testing.T) {
-	var names []string
+	var rows []MachineRow
 	for i := 0; i < 200; i++ {
-		names = append(names, fmt.Sprintf("m%03d", i))
+		rows = append(rows, MachineRow{Name: fmt.Sprintf("m%03d", i)})
 	}
-	m := press(resize(newMachines(MachinesInfo{Names: names}), 80, 24), "j", "enter") // sync: the pick list
+	m := press(resize(newMachines(MachinesInfo{Rows: rows}), 80, 24), "j", "enter") // sync: the pick list
 	for i := 0; i < 150; i++ {
 		m = press(m, "j")
 	}
@@ -377,5 +376,19 @@ func TestStartupKey(t *testing.T) {
 	}
 	if v := plain(a.View()); !strings.Contains(v, "> machines") {
 		t.Errorf("the first key was dropped, home is:\n%s", v)
+	}
+}
+
+// E8: names with wide or accented characters keep the columns aligned.
+func TestUnicodeAlign(t *testing.T) {
+	info := MachinesInfo{Rows: []MachineRow{{"büro-π", "host1", "work/x"}, {"box1", "host2", "work/y"}, {"山田", "host3", "work/z"}}}
+	var offsets []int
+	for _, l := range strings.Split(plain(resize(newMachines(info), 80, 24).View()), "\n") {
+		if i := strings.Index(l, "host"); i >= 0 {
+			offsets = append(offsets, lipgloss.Width(l[:i]))
+		}
+	}
+	if len(offsets) != 3 || offsets[0] != offsets[1] || offsets[1] != offsets[2] {
+		t.Errorf("the host column starts at cell offsets %v, want one offset", offsets)
 	}
 }

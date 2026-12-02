@@ -64,26 +64,45 @@ func TestProgressCancelPrompt(t *testing.T) {
 	}
 }
 
-// AC14: a step that suspends the screen leaves the n/N counter intact afterwards.
+// AC14: a step that suspends the screen through tea's exec leaves the n/N
+// counter intact afterwards. The counter is read from the model: bubbletea's
+// renderer is not reliable for a few frames after an exec that returns at once.
 func TestProgressSuspend(t *testing.T) {
 	var ran atomic.Bool
 	var around func(func())
+	shown, afterRan := make(chan struct{}), make(chan struct{})
 	list := []steps.Step{
 		fake("interactive", false, func(context.Context, *steps.Env) error {
+			<-shown // the first frame is out: a real step suspends well after the start
 			around(func() { ran.Store(true) })
 			return nil
 		}),
-		fake("after", false, func(context.Context, *steps.Env) error { return nil }),
+		fake("after", false, func(context.Context, *steps.Env) error { close(afterRan); return nil }),
 	}
 	r := newProgressRun(context.Background(), &steps.Env{}, list)
 	tm := teatest.NewTestModel(t, r.m, teatest.WithInitialTermSize(80, 24))
 	t.Cleanup(func() { tm.Quit() })
 	r.start(tm.GetProgram(), func(a func(func())) { around = a })
 	c := collect(t, tm)
-	if !c.waitFor(t, 0, "1/2", 5*time.Second) || !c.waitFor(t, 0, "2/2", 5*time.Second) {
+	if !c.waitFor(t, 0, "1/2", 5*time.Second) {
 		t.Fatalf("n/N missing from the output:\n%s", plain(c.since(0)))
 	}
+	close(shown)
+	select {
+	case <-afterRan:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the run did not go on after the suspend")
+	}
+	time.Sleep(200 * time.Millisecond) // the done message
+	tm.Type("q")
+	final := tm.FinalModel(t, teatest.WithFinalTimeout(5*time.Second)).(*progressModel)
 	if !ran.Load() {
 		t.Error("the suspended function did not run")
+	}
+	if final.resumed != 1 {
+		t.Errorf("the suspend came back through tea's exec %d times, want 1", final.resumed)
+	}
+	if v := plain(final.View()); !strings.Contains(v, "2/2") {
+		t.Errorf("the counter after the suspend:\n%s", v)
 	}
 }

@@ -176,15 +176,20 @@ same "AC2 grofe conf.d ends with 99-athome" "$(ls "$HOME/.config/grofe/conf.d" |
 GROFE="$ORIG_HOME/.local/lib/grofe/grofe"
 cp "$ORIG_HOME"/.config/grofe/conf.d/*canopy* "$HOME/.config/grofe/conf.d/" 2>/dev/null || echo "no canopy fragments in $ORIG_HOME/.config/grofe/conf.d"
 gsock="e2e-g-$$"
-"$GROFE" -L "$gsock" new-session -d 2>/dev/null
-grofe_status() { out="$("$GROFE" -L "$gsock" show -gv 'status-format[0]')" && [ -n "$out" ] && echo "$out"; }
+grofe_start="$("$GROFE" -L "$gsock" new-session -d 2>&1)"
+grofe_status() {
+  local out
+  out="$("$GROFE" -L "$gsock" show -gv 'status-format[0]' 2>&1)" && [ -n "$out" ] && return 0
+  echo "start: [$grofe_start] show: [$out] fragments: $(ls "$HOME/.config/grofe/conf.d" | tr '\n' ' ')"
+  return 1
+}
 check_show "AC2 grofe status source read the environment" grofe_status
 "$GROFE" -L "$gsock" kill-server 2>/dev/null
 check "AC19 an absent nvim gets athome's tree" test -f "$HOME/.config/nvim/init.lua"
 check "AC19 and the .athome marker" test -e "$HOME/.config/nvim/.athome"
 mise_tools_installed() {
   local tools installed t
-  tools="$(awk '/^\[tools\]/ { on = 1; next } /^\[/ { on = 0 } on && /=/ { gsub(/[" ]/, "", $1); print $1 }' "$HOME/.config/mise/conf.d/athome.toml")"
+  tools="$(awk '/^\[tools\]/ { on = 1; next } /^\[/ { on = 0 } on && /=/ && !/^[ \t]*#/ { gsub(/[" ]/, "", $1); print $1 }' "$HOME/.config/mise/conf.d/athome.toml")"
   [ -n "$tools" ] || { echo "no tools in conf.d/athome.toml"; return 1; }
   installed="$(with_tools mise ls --installed)" || { echo "$installed"; return 1; }
   for t in $tools; do grep -qF "${t#*:}" <<<"$installed" || { echo "not installed: $t"; return 1; }; done

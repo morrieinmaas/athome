@@ -28,7 +28,9 @@ type UpdateOpts struct {
 	Target  string // vX.Y.Z to move to
 	ToGiven bool   // --to was passed
 	Yes     bool   // --yes: no confirmation
-	Base    string // release base URL, default selfupdate.DefaultBase
+	// FromHome: the update was started from the home screen; the new binary is told so.
+	FromHome bool
+	Base     string // release base URL, default selfupdate.DefaultBase
 	// Exec replaces the process with the new binary; nil means syscall.Exec.
 	Exec func(path string, argv []string) error
 }
@@ -141,7 +143,7 @@ func selfApply(ctx context.Context, env *Env) error {
 	}
 	exec := o.Exec
 	if exec == nil {
-		exec = execBinary
+		exec = func(path string, argv []string) error { return execBinary(path, argv, o.FromHome) }
 	}
 	if env.Ask != nil && env.Ask.Around != nil { // the new binary must not inherit the progress view's terminal state
 		// ponytail: on the progress path a successful exec replaces the process before the buffered

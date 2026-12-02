@@ -31,7 +31,7 @@ RUN sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 # providers available for cargo: rust/rustup", which a headless (no-TTY) build
 # can't answer and `[Y/n]` on closed stdin aborts. Bonus: skips a slow ~274 MB
 # emulated rust download mid-bootstrap. Refresh the package DB first.
-RUN pacman -Syu --noconfirm --needed git curl sudo base-devel openssh which rust \
+RUN pacman -Syu --noconfirm --needed git curl sudo base-devel openssh which rust tmux \
     && pacman -Scc --noconfirm
 
 # Install yay as a BINARY from chaotic-aur — NO source compile (building an AUR

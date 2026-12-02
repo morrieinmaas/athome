@@ -142,13 +142,13 @@ func TestAllDryRunPlanDarwin(t *testing.T) {
 	ordered := []string{
 		"== chezmoi persistent state + cache ==",
 		"== chezmoi-managed files in $HOME ==",
-		"  would: rm -f " + h + "/.zshrc\n",
+		"  would: backup " + h + "/.zshrc\n",
 		"(1 managed files)",
 		"== generated chezmoi config ==",
 		"  would: rm -rf " + h + "/.config/chezmoi\n",
 		"kept: source repo /src/home",
 		"== mise (tools + config) ==",
-		"  would: rm -rf " + h + "/.local/share/mise " + h + "/.config/mise " + h + "/.local/bin/mise\n",
+		"  would: rm -rf " + h + "/.local/share/mise " + h + "/.local/bin/mise\n",
 		"== chezmoi externals + app data (not 'managed files') ==",
 		"== stale ~/.claude → agents symlinks ==",
 		"== nanobrew casks (GUI apps in /Applications) ==",
@@ -250,7 +250,7 @@ func TestExecuteRemovesAndKeepsUserData(t *testing.T) {
 			t.Errorf("%s was removed", p)
 		}
 	}
-	contains(t, r.out.String(), "  + rm -f "+managed+"\n", "  + chezmoi state reset --force\n",
+	contains(t, r.out.String(), "  + backup "+managed+"\n", "  + chezmoi state reset --force\n",
 		"✓ teardown (all) complete. Re-run ./scripts/bootstrap.sh for a fresh start.")
 	var sawReset bool
 	for _, c := range r.fake.Calls() {
@@ -296,9 +296,9 @@ func TestDotfilesKeepsUserOwnedFiles(t *testing.T) {
 	r.fake.On("chezmoi", "managed", "--path-style=absolute", "--include=files").
 		Return(run.Result{Stdout: strings.Join([]string{gitconfig, zshrc, athome}, "\n") + "\n"})
 	listing := fmt.Sprintf(`{
-  ".gitconfig": {"absolute": %q, "sourceRelative": "modify_dot_gitconfig"},
+  ".gitconfig": {"absolute": %q, "sourceRelative": "create_dot_gitconfig"},
   ".zsh/athome.zsh": {"absolute": %q, "sourceRelative": "dot_zsh/athome.zsh"},
-  ".zshrc": {"absolute": %q, "sourceRelative": "modify_dot_zshrc.tmpl"}
+  ".zshrc": {"absolute": %q, "sourceRelative": "create_dot_zshrc.tmpl"}
 }`, gitconfig, athome, zshrc)
 	r.fake.On("chezmoi", "managed", "--path-style=all", "--format=json", "--include=files").
 		Return(run.Result{Stdout: listing})
@@ -313,7 +313,7 @@ func TestDotfilesKeepsUserOwnedFiles(t *testing.T) {
 			t.Errorf("%s was removed", p)
 		}
 	}
-	contains(t, r.out.String(), "kept (yours; athome only keeps a line in it or wrote it once): "+zshrc, "(1 managed files)")
+	contains(t, r.out.String(), "kept (yours; athome wrote it once): "+zshrc, "(1 managed files)")
 }
 
 // When chezmoi can't say which files are the user's, --dotfiles removes none.
@@ -399,8 +399,11 @@ const goldenState = `
 `
 
 const goldenDotfiles = `
+== athome's lines in your own config files ==
+  would: remove the marked include lines, gitconfig blocks and aws keys athome added
+
 == chezmoi-managed files in $HOME ==
-  would: rm -f H/.zshrc
+  would: backup H/.zshrc
   (1 managed files)
 
 == generated chezmoi config ==
@@ -410,7 +413,7 @@ const goldenDotfiles = `
 
 const goldenAllHead = `
 == mise (tools + config) ==
-  would: rm -rf H/.local/share/mise H/.config/mise H/.local/bin/mise
+  would: rm -rf H/.local/share/mise H/.local/bin/mise
 
 == chezmoi externals + app data (not 'managed files') ==
   would: rm -rf H/.local/share/zinit H/.config/tmux/plugins H/.config/agents H/.local/share/nvim H/.local/state/nvim H/.cache/bat
@@ -511,7 +514,7 @@ func TestManagedFixtureAndClaudeLinks(t *testing.T) {
 		t.Fatalf("exit = %d", code)
 	}
 	out := r.out.String()
-	contains(t, out, "  would: rm -f "+file+"\n", "  would: rm -f "+spaced+"\n",
+	contains(t, out, "  would: backup "+file+"\n", "  would: backup "+spaced+"\n",
 		"(2 managed files)", "  would: rm -f "+filepath.Join(claude, "skills")+"\n")
 	for _, no := range []string{"rm -f " + dir + "\n", "rm -f " + dangling, filepath.Join(claude, "CLAUDE.md"), rtk} {
 		if strings.Contains(out, no) {

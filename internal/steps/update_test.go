@@ -348,7 +348,7 @@ func TestUpdateApplyAndMise(t *testing.T) {
 	}
 	t.Run("apply records chezmoi apply", func(t *testing.T) {
 		fx := newFixture(t)
-		if _, err := fx.runUpdate(o, list[3]); err != nil {
+		if _, err := fx.runUpdate(o, list[4]); err != nil {
 			t.Fatal(err)
 		}
 		if !fx.did("chezmoi", "apply") {
@@ -358,7 +358,7 @@ func TestUpdateApplyAndMise(t *testing.T) {
 	t.Run("mise nothing missing is skipped", func(t *testing.T) {
 		fx := newFixture(t)
 		fx.Fake.On("mise", "ls", "--missing", "--json").Return(run.Result{Stdout: "{}\n"})
-		rep, err := fx.runUpdate(o, list[4])
+		rep, err := fx.runUpdate(o, list[6])
 		if err != nil || len(rep.Skipped) != 1 || fx.did("mise", "install") {
 			t.Fatalf("rep %+v err %v calls %v", rep, err, fx.calls("mise"))
 		}
@@ -366,7 +366,7 @@ func TestUpdateApplyAndMise(t *testing.T) {
 	t.Run("mise missing tool installs in HOME", func(t *testing.T) {
 		fx := newFixture(t)
 		missing(fx)
-		if _, err := fx.runUpdate(o, list[4]); err != nil {
+		if _, err := fx.runUpdate(o, list[6]); err != nil {
 			t.Fatal(err)
 		}
 		if !fx.did("mise", "install") {
@@ -381,7 +381,7 @@ func TestUpdateApplyAndMise(t *testing.T) {
 	t.Run("a failing step is named", func(t *testing.T) {
 		fx := newFixture(t)
 		fx.Fake.On("chezmoi", "apply").Return(run.Result{Code: 1, Stderr: "boom"})
-		_, err := fx.runUpdate(o, list[3])
+		_, err := fx.runUpdate(o, list[4])
 		if err == nil || !strings.Contains(err.Error(), "step apply") {
 			t.Fatalf("err %v", err)
 		}
@@ -429,7 +429,7 @@ func TestReexecEnvironMarksTheNewProcess(t *testing.T) {
 func TestUpdateMiseBadJSONIsAnError(t *testing.T) {
 	fx := newFixture(t)
 	fx.Fake.On("mise", "ls", "--missing", "--json").Return(run.Result{Stdout: "garbage"})
-	_, err := fx.runUpdate(steps.UpdateOpts{Version: "0.5.2", Target: "v0.5.2"}, steps.Update()[4])
+	_, err := fx.runUpdate(steps.UpdateOpts{Version: "0.5.2", Target: "v0.5.2"}, steps.Update()[6])
 	if err == nil || !strings.Contains(err.Error(), "mise ls --missing --json") {
 		t.Fatalf("err %v", err)
 	}

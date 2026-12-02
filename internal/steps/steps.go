@@ -68,6 +68,9 @@ func Setup(ctx context.Context, env *Env) error {
 		return fmt.Errorf("empty the follow-up log: %w", err)
 	}
 	prependPath(nanobrewBinDir + string(os.PathListSeparator) + filepath.Join(env.Home, ".local", "bin"))
+	if err := ensureBackup(env); err != nil {
+		return fmt.Errorf("create the backup folder: %w", err)
+	}
 	env.Run.Run(ctx, run.Cmd{Name: "git", Args: []string{"-C", env.RepoRoot, "worktree", "prune"}})
 	skPubMarkerTidy(env)
 	secretsMarkerTidy(env)

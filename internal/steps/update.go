@@ -55,9 +55,11 @@ func Update() []Step {
 		{Name: "self", Check: selfCheck, Apply: selfApply},
 		{Name: "source", Check: never, Apply: sourceApply},
 		{Name: "config", Check: configCurrent, Apply: configApply},
+		FilesMigrate(),
 		{Name: "apply", Check: never, Apply: func(ctx context.Context, env *Env) error {
-			return updateRun(ctx, env, run.Cmd{Name: "chezmoi", Args: []string{"apply"}, Interactive: true})
+			return updateRun(ctx, env, run.Cmd{Name: "chezmoi", Args: []string{"apply"}, Env: []string{filesDrivenEnv}, Interactive: true})
 		}},
+		FilesSync(),
 		{Name: "mise", Check: miseCheck, Apply: func(ctx context.Context, env *Env) error {
 			return updateRun(ctx, env, run.Cmd{Name: "mise", Args: []string{"install"}, Dir: env.Home, Interactive: true})
 		}},

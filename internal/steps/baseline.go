@@ -28,7 +28,9 @@ var (
 // baseline deps bootstrap's own later steps need. Failures here are warnings.
 func Baseline() []Step {
 	return []Step{
+		FilesMigrate(),
 		{Name: "chezmoi-apply", Check: chezmoiApplyDone, Apply: chezmoiApply},
+		FilesSync(),
 		{Name: "baseline-package-manager", Check: packageManagerDone, Apply: packageManager},
 		{Name: "baseline-packages", Check: packagesDone, Apply: installPackages},
 		{Name: "baseline-project-dirs", Check: projectDirsDone, Apply: projectDirs},
@@ -84,6 +86,7 @@ func chezmoiApply(ctx context.Context, env *Env) error {
 	environ := append(os.Environ(),
 		"ATHOME_FOLLOWUP_LOG="+FollowupLogPath(),
 		"ATHOME_BOOTSTRAP=1",
+		filesDrivenEnv,
 		"PATH="+nanobrewBinDir+":"+os.Getenv("PATH"),
 	)
 	if _, err := env.Run.LookPath("gh"); err == nil {

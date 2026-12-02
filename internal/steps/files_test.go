@@ -323,9 +323,20 @@ func TestMigrateFailsWhenChezmoiStatusFails(t *testing.T) {
 	fx, _ := filesFx(t)
 	fx.lastRender(map[string]string{})
 	fx.Fake.On("chezmoi", "status", "--exclude=scripts", "--source="+filepath.Join(fx.Repo, "home")).Return(run.Result{Code: 1, Stderr: "boom"})
-	s := stepNamed(t, steps.All(), "files-migrate")
+	s := stepNamed(t, steps.Update(), "files-migrate")
 	if err := s.Apply(context.Background(), fx.Env); err == nil || !strings.Contains(err.Error(), "status") {
 		t.Errorf("err = %v, want the failing chezmoi status", err)
+	}
+}
+
+// In the init list the same failure is a baseline warning and a follow-up line.
+func TestInitFilesStepFailureIsAWarning(t *testing.T) {
+	fx, _ := filesFx(t)
+	fx.lastRender(map[string]string{})
+	fx.Fake.On("chezmoi", "status", "--exclude=scripts", "--source="+filepath.Join(fx.Repo, "home")).Return(run.Result{Code: 1, Stderr: "boom"})
+	rep, err := steps.Execute(context.Background(), fx.Env, []steps.Step{stepNamed(t, steps.All(), "files-migrate")})
+	if err != nil || fx.Env.Warnings != 1 || len(rep.Applied) != 0 {
+		t.Errorf("err %v warnings %d report %+v, want one warning and the step skipped", err, fx.Env.Warnings, rep)
 	}
 }
 

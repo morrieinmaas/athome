@@ -12,7 +12,7 @@ import (
 // the aws keys still at athome's value. A file athome created and that is then
 // empty moves to backup. A user file athome only added to ends up as it was before.
 func Unsync(home string, backup func(path string) (string, error)) error {
-	return withState(home, time.Now, 0, sourceSync, func(s *session) error {
+	return withState(home, time.Now, 0, sourceSync, backup, func(s *session) error {
 		for _, sp := range includeSpecs {
 			strip := func(l []string, t Target) []string {
 				match := sp.matcher(home)
@@ -30,7 +30,7 @@ func Unsync(home string, backup func(path string) (string, error)) error {
 			return err
 		}
 		frag, _ := os.ReadFile(s.abs(".config/athome/files/aws/config"))
-		err := s.unsyncFile(".aws/config", backup, func(l []string, t Target) []string { return stripAWS(l, parse(frag).lines, t.Added) })
+		err := s.unsyncFile(".aws/config", backup, func(l []string, t Target) []string { return stripAWS(l, parse(frag).lines, t.Added, t.Sections) })
 		s.st = emptyState()
 		s.reports = nil
 		return err
@@ -77,29 +77,49 @@ func stripMarked(lines []string, match func([]string, int) int) []string {
 }
 
 // stripGit removes the marked includeIf blocks, each with the blank line before
-// it. When other keys follow the path line in its section, only the marker and
-// the path line go and the header stays.
+// it. Only a block that is exactly athome's (the header, then its path line, and
+// nothing else in the section) goes whole; otherwise the marker and the path
+// line go wherever they are and the header and the user's keys stay.
 func stripGit(lines []string) []string {
-	var out []string
-	for i := 0; i < len(lines); i++ {
-		if !isMarker(lines[i]) || i+2 >= len(lines) || !isAthomeBlock(lines[i+1]) {
-			out = append(out, lines[i])
+	drop := make([]bool, len(lines))
+	for i := 0; i+1 < len(lines); i++ {
+		scope, ok := athomeScope(lines[i+1])
+		if !isMarker(lines[i]) || !ok {
 			continue
 		}
-		if sectionHasKeys(lines, i+3) {
-			out = append(out, lines[i+1])
-		} else if n := len(out); n > 0 && blank(out[n-1]) {
-			out = out[:n-1]
+		drop[i] = true
+		end := i + 2
+		for end < len(lines) && !isHeader(lines[end]) {
+			end++
 		}
-		i += 2
+		path := slices.IndexFunc(lines[i+2:end], func(l string) bool { return squash(l) == squash("path = ~/.gitconfig-"+scope) })
+		if path >= 0 {
+			drop[i+2+path] = true
+		}
+		if path == 0 && !sectionHasKeys(lines, i+3) {
+			drop[i+1] = true
+			if i > 0 && blank(lines[i-1]) {
+				drop[i-1] = true
+			}
+		}
+	}
+	var out []string
+	for i, l := range lines {
+		if !drop[i] {
+			out = append(out, l)
+		}
 	}
 	return out
 }
 
-func isAthomeBlock(l string) bool {
-	return slices.ContainsFunc(gitScopes, func(scope string) bool {
-		return strings.HasPrefix(strings.TrimSpace(l), includeIfHeader(scope))
-	})
+// athomeScope is the scope of an athome includeIf header line.
+func athomeScope(l string) (string, bool) {
+	for _, scope := range gitScopes {
+		if strings.HasPrefix(strings.TrimSpace(l), includeIfHeader(scope)) {
+			return scope, true
+		}
+	}
+	return "", false
 }
 
 // dropEmptySection drops the section whose header is at line at, with the blank
@@ -124,8 +144,8 @@ func dropEmptySection(lines []string, at int, isHdr func(string) bool) []string 
 }
 
 // stripAWS removes the added keys that still hold athome's value, and a section
-// they leave empty, with the blank line before it.
-func stripAWS(lines, wanted, added []string) []string {
+// athome added whole that they leave empty, with the blank line before it.
+func stripAWS(lines, wanted, added, sections []string) []string {
 	want := map[string]string{}
 	for _, sec := range parseAWS(wanted) {
 		for _, kv := range sec.keys {
@@ -152,6 +172,9 @@ func stripAWS(lines, wanted, added []string) []string {
 		out = append(out, l)
 	}
 	for name := range touched {
+		if !slices.Contains(sections, name) {
+			continue // the user's own section header stays
+		}
 		out = dropEmptySection(out, awsSectionAt(out, name), awsHeader.MatchString)
 	}
 	return out

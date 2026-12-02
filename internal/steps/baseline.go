@@ -28,9 +28,9 @@ var (
 // baseline deps bootstrap's own later steps need. Failures here are warnings.
 func Baseline() []Step {
 	return []Step{
-		FilesMigrate(),
+		warnOnFail(FilesMigrate()),
 		{Name: "chezmoi-apply", Check: chezmoiApplyDone, Apply: chezmoiApply},
-		FilesSync(),
+		warnOnFail(FilesSync()),
 		{Name: "baseline-package-manager", Check: packageManagerDone, Apply: packageManager},
 		{Name: "baseline-packages", Check: packagesDone, Apply: installPackages},
 		{Name: "baseline-project-dirs", Check: projectDirsDone, Apply: projectDirs},

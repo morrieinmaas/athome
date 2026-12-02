@@ -125,3 +125,27 @@ func TestMigrateSymlinkedNvimIsForeign(t *testing.T) {
 		t.Errorf("reports = %q", f.state().Reports)
 	}
 }
+
+func TestGhosttyRepeatableKeysAreNotOverrides(t *testing.T) {
+	f := newFx(t)
+	f.write(".config/ghostty/athome", "keybind = a=b\nconfig-file = ?local\n")
+	f.write(".config/ghostty/config", "keybind = c=d\n")
+	f.sync()
+	for _, r := range f.state().Reports {
+		t.Errorf("unexpected report %q", r)
+	}
+}
+
+func TestPendingWhenReportsChange(t *testing.T) {
+	f := newFx(t)
+	f.write(".zshrc", "x\n")
+	f.sync()
+	if pending, err := files.Pending(f.env()); err != nil || pending {
+		t.Fatalf("pending = %v, %v after a sync", pending, err)
+	}
+	f.setState(`{"version": 1, "targets": {".zshrc": {"include": "added", "created": false}}, "reports": ["stale"], "sources": {"sync": ["stale"]}}`)
+	f.write(".zshrc", "x\n")
+	if pending, err := files.Pending(f.env()); err != nil || !pending {
+		t.Errorf("pending = %v, %v, want true: the run would report include removed", pending, err)
+	}
+}

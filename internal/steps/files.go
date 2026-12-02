@@ -40,7 +40,6 @@ func reserveBackup(env *Env) error {
 }
 
 func filesEnv(ctx context.Context, env *Env) files.Env {
-	reserveBackup(env)
 	o, _ := updateOpts(ctx)
 	return files.Env{Home: env.Home, Interactive: env.Ask != nil, Yes: o.Yes, Stdin: os.Stdin, Stdout: os.Stdout}
 }
@@ -56,6 +55,11 @@ func asking(env *Env, fn func() error) error {
 }
 
 func migrateCheck(ctx context.Context, env *Env) (bool, error) {
+	// The first files call of an update, which does not run Setup, and before any
+	// chezmoi script: this is where the run's backup folder is reserved.
+	if err := reserveBackup(env); err != nil {
+		return false, err
+	}
 	in, err := migrateInput(ctx, env)
 	if err != nil {
 		return false, err
@@ -165,4 +169,31 @@ func targetName(seg string) string {
 		seg = "." + rest
 	}
 	return strings.TrimSuffix(seg, ".tmpl")
+}
+
+// warnOnFail is the init list's version of a files step: a failure is a warning
+// and a follow-up line, as for the other baseline steps, and the run goes on.
+// The update list keeps the hard failure.
+func warnOnFail(s Step) Step {
+	warn := func(env *Env, err error) {
+		baselineWarn(env, "%s: %v", s.Name, err)
+		appendFollowup(env, "step "+s.Name+" failed during bootstrap; re-run `athome update` to finish.")
+	}
+	return Step{
+		Name: s.Name,
+		Check: func(ctx context.Context, env *Env) (bool, error) {
+			done, err := s.Check(ctx, env)
+			if err != nil {
+				warn(env, err)
+				return true, nil
+			}
+			return done, nil
+		},
+		Apply: func(ctx context.Context, env *Env) error {
+			if err := s.Apply(ctx, env); err != nil {
+				warn(env, err)
+			}
+			return nil
+		},
+	}
 }

@@ -18,6 +18,7 @@ _athome_backup_slot() {
     _ab_dir="$_ab_base/$_ab_name"
     _ab_n=0
     until mkdir "$_ab_dir" 2>/dev/null; do
+      [ -d "$_ab_dir" ] || return 1 # mkdir failed for another reason than the name being taken
       _ab_n=$((_ab_n + 1))
       _ab_dir="$_ab_base/$_ab_name-$_ab_n"
     done

@@ -23,6 +23,7 @@ setup() {
 }
 
 @test "docs: the ownership table lists exactly the user-file rows, registries.conf and ~/.zprofile" {
+  # shellcheck disable=SC2088 # the literal paths of the docs table
   expected='~/.zshrc ~/.zshenv ~/.ssh/config ~/.gitconfig ~/.config/git/config ~/.config/tmux/tmux.conf
 ~/.config/ghostty/config ~/.config/canopy/user.conf ~/.aws/config ~/.config/grofe/config.toml
 ~/.config/grofe/user.toml ~/.config/mise/config.toml ~/.config/jj/config.toml

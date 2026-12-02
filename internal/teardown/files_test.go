@@ -242,3 +242,50 @@ func TestTeardownKeepsGitHeaderWithOtherKeys(t *testing.T) {
 		t.Errorf(".gitconfig = %q, want %q", got, want)
 	}
 }
+
+func TestTeardownGitBlockNotExactlyAthomes(t *testing.T) {
+	r := newRig(t)
+	r.isolate(t)
+	r.put(t, ".gitconfig", "# athome\n[includeIf \"gitdir:~/work/\"]\n\tmine = 1\n\tpath = ~/.gitconfig-work\n")
+	r.teardown(t)
+	if got, want := r.get(t, ".gitconfig"), "[includeIf \"gitdir:~/work/\"]\n\tmine = 1\n"; got != want {
+		t.Errorf(".gitconfig = %q, want %q", got, want)
+	}
+}
+
+func TestTeardownAWSKeepsAUserSectionHeader(t *testing.T) {
+	r := newRig(t)
+	r.isolate(t)
+	const wanted = "[default]\nregion = eu-west-1\noutput = json\n\n[profile work]\nregion = eu-west-1\noutput = json\n"
+	r.put(t, ".config/athome/files/aws/config", wanted)
+	const in = "[default]\nregion = eu-west-1\noutput = json\n\n[profile work]\n"
+	r.put(t, ".aws/config", in)
+	r.sync(t)
+	if r.get(t, ".aws/config") == in {
+		t.Fatal("sync filled nothing")
+	}
+	r.teardown(t)
+	if got := r.get(t, ".aws/config"); got != in {
+		t.Errorf(".aws/config = %q, want %q", got, in)
+	}
+}
+
+// AC9: the state reset, the created stub and the managed files share one folder.
+func TestTeardownUsesOneBackupFolder(t *testing.T) {
+	r := newRig(t)
+	r.isolate(t)
+	r.sync(t) // creates stubs
+	r.put(t, ".local/state/athome/files/state.json", "{")
+	owned := r.touch(t, ".zsh/athome.zsh")
+	r.fake.On("chezmoi", "managed", "--path-style=absolute", "--include=files").Return(run.Result{Stdout: owned + "\n"})
+	r.teardown(t)
+	dirs, _ := filepath.Glob(filepath.Join(r.home, ".local", "state", "athome", "backup", "*"))
+	if len(dirs) != 1 {
+		t.Fatalf("backup folders = %v, want one", dirs)
+	}
+	for _, rel := range []string{".local/state/athome/files/state.json", ".zsh/athome.zsh"} {
+		if !exists(filepath.Join(dirs[0], rel)) {
+			t.Errorf("%s is not in %s", rel, dirs[0])
+		}
+	}
+}

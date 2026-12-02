@@ -43,21 +43,18 @@ func ReserveDir(home string, now func() time.Time) string {
 	}
 }
 
-// NewRun creates ~/.local/state/athome/backup/<UTC timestamp>[-N], or adopts
-// $ATHOME_BACKUP_DIR when set.
+// NewRun makes the folder ReserveDir names, or adopts $ATHOME_BACKUP_DIR.
 func NewRun(home string, now func() time.Time) (*Run, error) {
-	if dir := os.Getenv(BackupDirEnv); dir != "" {
-		return &Run{home, dir}, os.MkdirAll(dir, 0o755)
-	}
-	if err := os.MkdirAll(backupBase(home), 0o755); err != nil {
-		return nil, err
-	}
-	name := now().UTC().Format(backupName)
-	for n := 0; ; n++ {
-		dir := candidate(backupBase(home), name, n)
-		err := os.Mkdir(dir, 0o755)
+	for {
+		dir := ReserveDir(home, now)
+		err := os.MkdirAll(filepath.Dir(dir), 0o755)
 		if err == nil {
-			return &Run{home, dir}, nil
+			if os.Getenv(BackupDirEnv) != "" {
+				return &Run{home, dir}, os.MkdirAll(dir, 0o755)
+			}
+			if err = os.Mkdir(dir, 0o755); err == nil {
+				return &Run{home, dir}, nil
+			}
 		}
 		if !os.IsExist(err) {
 			return nil, err

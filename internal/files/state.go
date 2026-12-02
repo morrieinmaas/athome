@@ -31,6 +31,7 @@ type Target struct {
 	UserAdded bool              `json:"userAdded,omitempty"`
 	IncludeIf map[string]string `json:"includeIf,omitempty"`
 	Added     []string          `json:"added,omitempty"`
+	Sections  []string          `json:"addedSections,omitempty"` // aws sections athome added whole
 }
 
 func statePath(home string) string {

@@ -44,7 +44,7 @@ func sum(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 // user never touched make way for the new layout, and a user edit to an athome
 // file is moved to backup before apply could overwrite it.
 func Migrate(env Env, in MigrateInput) error {
-	return withState(env.Home, env.now(), env.LockWait, sourceMigrate, func(s *session) error {
+	return withState(env.Home, env.now(), env.LockWait, sourceMigrate, nil, func(s *session) error {
 		return (&migrator{session: s, in: in}).run()
 	})
 }

@@ -21,7 +21,8 @@ func (s *session) report(r string) { s.reports = append(s.reports, r) }
 
 // withState runs fn under the files lock on the loaded state, then saves the
 // state with this step's reports replacing its previous ones.
-func withState(home string, now func() time.Time, wait time.Duration, source string, fn func(*session) error) error {
+// backup moves a path into the run's folder; nil makes a folder of its own.
+func withState(home string, now func() time.Time, wait time.Duration, source string, backup func(string) (string, error), fn func(*session) error) error {
 	if wait == 0 {
 		wait = defaultLockWait
 	}
@@ -35,7 +36,10 @@ func withState(home string, now func() time.Time, wait time.Duration, source str
 		return err
 	}
 	lr := NewLazyRun(home, now)
-	s := &session{home: home, st: st, backup: lr.Backup, save: lr.Save}
+	if backup == nil {
+		backup = lr.Backup
+	}
+	s := &session{home: home, st: st, backup: backup, save: lr.Save}
 	if corrupt {
 		if _, err := s.backup(statePath(home)); err != nil {
 			return err

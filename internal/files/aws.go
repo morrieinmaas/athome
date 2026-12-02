@@ -51,8 +51,9 @@ func (s *awsSection) has(key string) bool {
 
 // applyAWS adds what the wanted fragment has and the file lacks: a missing
 // section at the end, a missing key after the last key line of its section.
-// An existing value is never touched. added lists the section/key lines added.
-func applyAWS(lines, wanted []string, cr string) (out []string, added []string) {
+// An existing value is never touched. added lists the section/key lines added,
+// sections the sections added whole.
+func applyAWS(lines, wanted []string, cr string) (out, added, sections []string) {
 	have := parseAWS(lines)
 	out = append([]string(nil), lines...)
 	for _, w := range parseAWS(wanted) {
@@ -64,6 +65,7 @@ func applyAWS(lines, wanted []string, cr string) (out []string, added []string) 
 				added = append(added, w.name+"/"+kv[0])
 			}
 			out = appendChunk(out, cr, chunk...)
+			sections = append(sections, w.name)
 			continue
 		}
 		for _, kv := range w.keys {
@@ -74,7 +76,7 @@ func applyAWS(lines, wanted []string, cr string) (out []string, added []string) 
 			added = append(added, w.name+"/"+kv[0])
 		}
 	}
-	return out, added
+	return out, added, sections
 }
 
 // insertKey puts line after the last key line of section name, or after its header.

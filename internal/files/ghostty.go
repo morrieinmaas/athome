@@ -6,13 +6,16 @@ import (
 )
 
 // ghosttyKeys lists the keys a ghostty file sets, in order, without the includes.
+// repeatable keys take several values, so one in config does not replace athome's.
+var repeatable = map[string]bool{"keybind": true, "palette": true, "font-family": true, "font-feature": true, "font-variation": true, "env": true, "link": true}
+
 func ghosttyKeys(lines []string) []string {
 	var keys []string
 	for _, l := range lines {
 		l = strings.TrimSpace(l)
 		k, _, ok := strings.Cut(l, "=")
 		k = strings.TrimSpace(k)
-		if !ok || strings.HasPrefix(l, "#") || k == "config-file" {
+		if !ok || strings.HasPrefix(l, "#") || k == "config-file" || repeatable[k] {
 			continue
 		}
 		keys = append(keys, k)

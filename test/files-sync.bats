@@ -62,7 +62,7 @@ hook() {
 
 @test "files sync hook: an athome only in ~/.local/bin is found" {
   stub_athome "$H/.local/bin"
-  ! PATH=/usr/bin:/bin command -v athome
+  run ! sh -c 'PATH=/usr/bin:/bin command -v athome'
   run hook
   succeeded
   [ "$(cat "$CALLS")" = "files sync --non-interactive" ]
@@ -162,4 +162,15 @@ nvim_ignored() {
   printf 'x\n' >"$H/f"
   run env HOME="$H" PATH=/usr/bin:/bin ATHOME_BACKUP_DIR=/dev/null/b sh -c '. "$1"; athome_backup_copy "$HOME/f"' sh "$ROOT/home/.chezmoitemplates/backup.sh"
   [ "$status" -ne 0 ]
+}
+
+@test "athome_backup: an unwritable backup base fails instead of looping" {
+  [ "$(id -u)" -ne 0 ] || skip "root can write anywhere"
+  mkdir -p "$H/.local/state/athome/backup" "$H/.config"
+  printf 'x\n' >"$H/.config/x"
+  chmod 0500 "$H/.local/state/athome/backup"
+  run timeout 10 env HOME="$H" PATH=/usr/bin:/bin:/usr/local/bin sh -c '. "$1"; athome_backup "$HOME/.config/x"' sh "$ROOT/home/.chezmoitemplates/backup.sh"
+  chmod 0700 "$H/.local/state/athome/backup"
+  [ "$status" -ne 0 ] && [ "$status" -ne 124 ]
+  [ -e "$H/.config/x" ]
 }

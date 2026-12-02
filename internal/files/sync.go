@@ -23,7 +23,7 @@ type edit struct {
 // Sync brings every user file in line with the spec and records the result in
 // the state file; its reports replace the previous sync run's.
 func Sync(ctx context.Context, env Env) error {
-	return withState(env.Home, env.now(), env.LockWait, sourceSync, func(s *session) error {
+	return withState(env.Home, env.now(), env.LockWait, sourceSync, nil, func(s *session) error {
 		edits, err := newPlanner(s, env, false).plan()
 		if err != nil {
 			return err
@@ -56,7 +56,7 @@ func Pending(env Env) (bool, error) {
 	}
 	s := &session{home: env.Home, st: st.clone()}
 	edits, err := newPlanner(s, env, true).plan()
-	return len(edits) > 0 || !reflect.DeepEqual(st.Targets, s.st.Targets), err
+	return len(edits) > 0 || !reflect.DeepEqual(st.Targets, s.st.Targets) || !slices.Equal(s.reports, st.Sources[sourceSync]), err
 }
 
 type planner struct {
@@ -150,8 +150,8 @@ func (p *planner) planAWS() ([]edit, error) {
 		return nil, nil // no fragment, nothing to add
 	}
 	edits, _, err := p.planFile(".aws/config", func(lines []string, cr string, t Target) ([]string, Target, bool) {
-		out, added := applyAWS(lines, parse(frag).lines, cr)
-		t.Added = union(t.Added, added)
+		out, added, sections := applyAWS(lines, parse(frag).lines, cr)
+		t.Added, t.Sections = union(t.Added, added), union(t.Sections, sections)
 		return out, t, false
 	})
 	return edits, err

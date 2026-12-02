@@ -1,0 +1,127 @@
+# Key merge for tools without an include (A2)
+
+Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-nondestructive-config-design.md`) merges.
+
+## Goal
+
+- The configs of tools with no include mechanism become user files; athome keeps only the keys it wants in them, through a tracked 3-way key merge in `internal/files`.
+
+## Decisions
+
+### Scope
+
+- Targets, with format:
+  - TOML: starship, bottom, btm, superfile, worktrunk, `direnv.toml`;
+  - YAML: gh `config.yml`, lazygit, lazydocker;
+  - JSONC: zed `settings.json`, opencode, opensessions, fastfetch;
+  - INI: matterhorn `config.ini`;
+  - bat flags: bat `config`;
+  - whole-file: zed `keymap.json` and the smug project files `~/.config/smug/{misc,personal,sidebiz,work}.yaml`.
+- The whole-file list is explicit; nothing is detected from content.
+- athome's desired content is a fragment chezmoi renders to `~/.config/athome/files/<tool>/<name>`.
+- The targets leave A1's owned list and its safety net; chezmoi no longer writes them.
+
+### State
+
+- A1's `state.json` target entry gains `keys`: a JSON Pointer into the parsed file mapped to athome's last-written value; `""` is the whole file.
+
+### Merge rule per key path
+
+- Values are compared whole; an array or a list of objects is one value.
+- Missing and never recorded: added and recorded.
+- Equal to its recorded value: updated to the new desired value.
+- Different from its recorded value: kept; reported `kept your value: <pointer>`.
+- Recorded but deleted by the user: stays deleted; reported `removed by you: <pointer>`.
+- Recorded, still at its recorded value, and no longer desired: removed, and its record dropped.
+- Present but never recorded: never touched.
+- The file is backed up (A1's run folder) before athome's first edit of it.
+- An unparsable target is left untouched; reported `could not parse: <path>`; sync exits 0.
+
+### Edits are byte splices
+
+- athome never re-serialises a file; it splices bytes at positions the parser reports.
+- Parser per format:
+  - TOML: `github.com/pelletier/go-toml/v2/unstable` (parser with positions);
+  - JSONC: `github.com/tailscale/hujson` (comments and trailing commas kept);
+  - INI: a line scanner;
+  - YAML: a line scanner for scalar keys in maps; a list is one value, replaced whole; no other YAML shape is merged.
+- Insertion points:
+  - a top-level TOML key or INI key goes before the first table or section;
+  - a key of a table or section goes after that table's last key line;
+  - a missing table or section is appended at the end, after one blank line;
+  - a JSONC key goes after the last member of its object, keeping the object's trailing comma style;
+  - a YAML key goes after the last key of its map, at that map's indent.
+- Line endings follow the file (CRLF kept).
+- bat flags: one line per flag, keyed on the flag name; repeatable flags (`--map-syntax`) are keyed on the flag plus its first argument.
+- A whole-file target is replaced only when its recorded value equals the file; otherwise kept and reported.
+
+### Migration seeding
+
+- `files-migrate` (A1) seeds `keys` for each merge target before the first A2 apply.
+- File hash equals the last render: every athome key is seeded with its current value.
+- Otherwise: only keys whose current value equals the new desired value are seeded.
+
+## Acceptance criteria
+
+1. A missing key is added at the documented insertion point.
+2. A key at its recorded value is updated when athome's desired value changes.
+3. A key the user changed survives, and `athome status` lists `kept your value`.
+4. A recorded key the user deleted stays deleted, and status lists `removed by you`.
+5. A key athome stops wanting is removed when still at its recorded value, and kept otherwise.
+6. Keys athome never recorded, their comments and their formatting stay byte-identical.
+7. bat flags merge per flag, and per flag plus first argument for repeatable ones.
+8. A whole-file target is replaced only while it equals its recorded value.
+9. Seeding on upgrade makes the next sync update unchanged files, and leaves user-changed keys alone.
+10. An unparsable target is untouched, reported, and sync exits 0.
+11. After teardown, a merge target athome only added keys to is byte-identical to its pre-athome content.
+
+## Edge cases
+
+1. CRLF file: inserted lines use CRLF.
+2. Unicode in values and comments: unchanged.
+3. JSONC with comments and trailing commas: both kept.
+4. An array differing in one element: one changed value.
+5. A key present before athome's first write: never recorded or touched.
+6. A 1 MB file with nothing to change: byte-identical.
+7. A YAML list of objects: compared and replaced whole.
+
+## Test list
+
+Layers: `files`, `steps`, `status` and `teardown` are Go unit tests in `internal/<name>`; e2e is `test/e2e/verify-user-files.sh`.
+
+- `files` `TestTOMLTopLevelAdd` (AC1): `theme = "x"\n[a]\nb = 1\n` with desired `add_newline = false` gives `theme = "x"\nadd_newline = false\n[a]\nb = 1\n`.
+- `files` `TestTOMLTableAdd` (AC1): `[a]\nb = 1\n\n[c]\n` with desired `a.d = 2` gives `[a]\nb = 1\nd = 2\n\n[c]\n`.
+- `files` `TestTOMLTableMissing` (AC1): `x = 1\n` with desired `character.success_symbol = ">"` gives `x = 1\n\n[character]\nsuccess_symbol = ">"\n`.
+- `files` `TestTOMLUpdate` (AC2): `add_newline = false\n`, recorded `false`, desired `true` gives `add_newline = true\n`.
+- `files` `TestTOMLKept` (AC3): `add_newline = true\n`, recorded `false`, desired `false` is unchanged; report `kept your value: /add_newline`.
+- `files` `TestTOMLDeleted` (AC4): `x = 1\n`, recorded `/add_newline: false`, desired `false` is unchanged; report `removed by you: /add_newline`.
+- `files` `TestTOMLDropped` (AC5): `x = 1\nold = 2\n`, recorded `/old: 2`, not desired, gives `x = 1\n`; with `old = 3\n` the line stays.
+- `files` `TestTOMLUnknown` (AC6): `# mine\nfoo   =  1 # c\n` with desired `bar = 2` keeps the first two lines byte-identical.
+- `files` `TestYAMLAdd` (AC1): `git_protocol: https\nprompt: enabled\n` with desired `editor: nvim` gives the input plus `editor: nvim\n`.
+- `files` `TestYAMLNested` (AC1): `gui:\n  theme:\n    x: 1\n` with desired `gui.showIcons: true` gives `gui:\n  theme:\n    x: 1\n  showIcons: true\n`.
+- `files` `TestYAMLListWhole` (E7): `aliases:\n  - a: 1\n`, recorded `[{"a":1}]`, desired `[{"a":2}]` gives `aliases:\n  - a: 2\n`.
+- `files` `TestJSONCAdd` (AC1, E3): `{\n  // c\n  "a": 1,\n}\n` with desired `"b": 2` gives `{\n  // c\n  "a": 1,\n  "b": 2,\n}\n`.
+- `files` `TestJSONCNoTrailing` (AC1): `{"a": 1}\n` with desired `"b": 2` gives `{"a": 1, "b": 2}\n`.
+- `files` `TestINIAdd` (AC1): `[s]\na = 1\n\n[t]\n` with desired `s.b = 2` gives `[s]\na = 1\nb = 2\n\n[t]\n`.
+- `files` `TestINITopLevel` (AC1): `[s]\na = 1\n` with desired top-level `x = 1` gives `x = 1\n[s]\na = 1\n`.
+- `files` `TestBatFlags` (AC7): `--style=plain\n--theme="a"\n`, recorded `--theme="a"`, desired `--theme="b"` gives `--style=plain\n--theme="b"\n`.
+- `files` `TestBatRepeatable` (AC7): `--map-syntax "*.conf:INI"\n` with desired `--map-syntax "*.tmpl:Go"` gives both lines.
+- `files` `TestWholeFile` (AC8): Zed `keymap.json` `[]` recorded `[]`, desired `[{"bindings":{}}]` is replaced; `[{"x":1}]` with the same record is kept and reported at `""`.
+- `files` `TestCRLF` (E1): `a = 1\r\n` with desired `b = 2` gives `a = 1\r\nb = 2\r\n`.
+- `files` `TestUnicode` (E2): `name = "büro-π" # ✓\n` with desired `b = 2` keeps line 1 byte-identical.
+- `files` `TestArrayWhole` (E4): `x = [1, 2, 3]\n`, recorded `[1, 2]`, desired `[1, 4]` is unchanged and reported kept.
+- `files` `TestPreexisting` (E5): `a = 1\n`, no record, desired `a = 2` gives `a = 1\n`, and `keys` has no `/a`.
+- `files` `TestLarge` (E6): a 1 MB TOML file with nothing to change is byte-identical.
+- `files` `TestUnparsable` (AC10): `a = = 1\n` is unchanged, report `could not parse: .config/starship.toml`, exit 0.
+- `files` `TestFirstEditBackup` (AC6): the first edit of `starship.toml` puts the original under `backup/<ts>/.config/starship.toml`; a second edit adds none.
+- `steps` `TestSeedMatching` (AC9): `starship.toml` equal to its hash with `add_newline = false` seeds `/add_newline: false`; a sync with desired `true` writes `true`.
+- `steps` `TestSeedEdited` (AC9): an edited file with `add_newline = true` and `format = "x"`, desired `true` and `"y"`, seeds only `/add_newline`; `format` is reported kept.
+- `status` `TestStatusMerge` (AC3, AC4, AC10): `reports` with the three merge lines prints each once.
+- `teardown` `TestTeardownMerge` (AC11): `theme = "x"\n` after a merge that added `add_newline` and teardown is `theme = "x"\n`.
+- e2e (AC3, AC9): apply A1, set `add_newline = true` in `~/.config/starship.toml`, apply A2; the value stays and `athome status` lists `kept your value: /add_newline`.
+
+## Out of scope
+
+- Merging YAML shapes other than maps of scalars and whole lists.
+- Formats not listed above.
+- Changing athome's settings.

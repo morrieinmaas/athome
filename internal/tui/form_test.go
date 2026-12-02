@@ -144,9 +144,7 @@ func TestFormSeedLockedKeptAndDefaults(t *testing.T) {
 	if got["machineType"] != "personal" || got["useBitwarden"] != "true" {
 		t.Errorf("defaults missing: %v", got)
 	}
-	for _, page := range st.pages(context.Background()) { // builds with a locked field without panicking
-		page()
-	}
+	formOf(st.plan(context.Background())) // builds with a locked field without panicking
 }
 
 func TestFormDropsGithubIdWhenHandleChanges(t *testing.T) {
@@ -190,12 +188,22 @@ func TestFormUseBitwardenOffKeepsUrlUnansweredAndSkipsRestore(t *testing.T) {
 	}
 }
 
-// keysForm is the keys page as a model that quits on submit, as huh's own runner arranges.
-func keysForm(useBitwarden string) *huh.Form {
-	st := newFormState(Seed{Values: map[string]string{"useBitwarden": useBitwarden}})
-	f := st.pages(context.Background())[2]().WithKeyMap(quitKeys)
+// stepForm is one step of the init form as a model that quits on submit.
+func stepForm(st *formState, step int) *huh.Form {
+	var groups []group
+	for _, g := range st.plan(context.Background()) {
+		if g.step == step {
+			groups = append(groups, g)
+		}
+	}
+	f := formOf(groups)
 	f.SubmitCmd, f.CancelCmd = tea.Quit, tea.Quit
 	return f
+}
+
+// keysForm is the keys step.
+func keysForm(useBitwarden string) *huh.Form {
+	return stepForm(newFormState(Seed{Values: map[string]string{"useBitwarden": useBitwarden}}), 2)
 }
 
 // keysPage runs the keys page under teatest with useBitwarden preset and presses
@@ -235,9 +243,7 @@ func TestFormKeysPageLabelAndBitwardenHiding(t *testing.T) {
 // A page narrower than a phone still renders its fields, within the width.
 func TestFormPageAtWidth40(t *testing.T) {
 	page := func() *huh.Form {
-		f := newFormState(Seed{Values: map[string]string{}}).pages(context.Background())[0]().WithKeyMap(quitKeys)
-		f.SubmitCmd, f.CancelCmd = tea.Quit, tea.Quit
-		return f
+		return stepForm(newFormState(Seed{Values: map[string]string{}}), 0)
 	}
 	tm := teatest.NewTestModel(t, page(), teatest.WithInitialTermSize(40, 24))
 	waitOutput(t, tm, "Hostname")

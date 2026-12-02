@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -63,8 +62,8 @@ func TestProgressTickSkipCrossLogAndError(t *testing.T) {
 	tm.Type("l")
 	waitOutput(t, tm, "hello run log")
 	close(gate)
-	waitOutput(t, tm, "any other key: exit")
-	tm.Type("x")
+	waitOutput(t, tm, "q/esc exit")
+	tm.Type("q")
 	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
 
 	if orig.Len() != 0 {
@@ -77,8 +76,8 @@ func TestProgressTickSkipCrossLogAndError(t *testing.T) {
 	if len(rep.Skipped) != 1 || len(rep.Applied) != 1 {
 		t.Errorf("report = %+v", rep)
 	}
-	view := r.m.View()
-	for _, w := range []string{"✓ applied", "- already (skipped)", "✗ broken: boom"} {
+	view := plain(r.m.View())
+	for _, w := range []string{"✓ applied  done", "- already  skipped", "✗ broken  failed: boom"} {
 		if !strings.Contains(view, w) {
 			t.Errorf("missing %q in %q", w, view)
 		}
@@ -94,42 +93,11 @@ func TestProgressTickSkipCrossLogAndError(t *testing.T) {
 	}
 }
 
-func TestProgressAroundReleasesAndRestores(t *testing.T) {
-	var around func(func())
-	var mu sync.Mutex
-	var order []string
-	note := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
-	list := []steps.Step{fake("s", false, func(context.Context, *steps.Env) error {
-		around(func() { note("fn") })
-		return nil
-	})}
-	r := newProgressRun(context.Background(), &steps.Env{}, list)
-	tm := teatest.NewTestModel(t, r.m, teatest.WithInitialTermSize(80, 24))
-	p := tm.GetProgram()
-	r.release = func() error { note("release"); return p.ReleaseTerminal() }
-	r.restore = func() error { note("restore"); return p.RestoreTerminal() }
-	r.start(p, func(a func(func())) {
-		if a == nil {
-			t.Fatal("nil around")
-		}
-		around = a
-	})
-	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
-	if _, err := r.result(nil); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if got := strings.Join(order, ","); got != "release,fn,restore" {
-		t.Errorf("order = %q, want release,fn,restore", got)
-	}
-}
-
-// A step that runs an interactive command after the view quit must not release
-// or restore the dead program: the command just runs.
+// A step that runs an interactive command after the view quit must not hand
+// the terminal over to the dead program: the command just runs.
 func TestProgressAroundAfterQuitSkipsTerminalHandOver(t *testing.T) {
 	var around func(func())
-	var calls, ran atomic.Int32
+	var ran atomic.Int32
 	list := []steps.Step{fake("slow", false, func(ctx context.Context, _ *steps.Env) error {
 		<-ctx.Done() // result() cancels after the program is gone
 		around(func() { ran.Add(1) })
@@ -137,8 +105,6 @@ func TestProgressAroundAfterQuitSkipsTerminalHandOver(t *testing.T) {
 	})}
 	r := newProgressRun(context.Background(), &steps.Env{}, list)
 	tm := teatest.NewTestModel(t, r.m, teatest.WithInitialTermSize(80, 24))
-	r.release = func() error { calls.Add(1); return nil }
-	r.restore = func() error { calls.Add(1); return nil }
 	r.start(tm.GetProgram(), func(a func(func())) { around = a })
 	waitOutput(t, tm, "slow")
 	tm.Send(tea.QuitMsg{})
@@ -147,12 +113,12 @@ func TestProgressAroundAfterQuitSkipsTerminalHandOver(t *testing.T) {
 	if ran.Load() != 1 {
 		t.Errorf("fn ran %d times, want 1", ran.Load())
 	}
-	if calls.Load() != 0 {
-		t.Errorf("release/restore called %d times after the view quit", calls.Load())
+	if r.m.resumed != 0 {
+		t.Errorf("the dead program was handed the terminal %d times", r.m.resumed)
 	}
 }
 
-// After a failure `l` toggles the log and only other keys quit.
+// After a failure `l` toggles the log and q leaves.
 func TestProgressFailureLKeyTogglesLog(t *testing.T) {
 	boom := errors.New("boom")
 	list := []steps.Step{fake("broken", false, func(_ context.Context, env *steps.Env) error {
@@ -160,27 +126,13 @@ func TestProgressFailureLKeyTogglesLog(t *testing.T) {
 		return boom
 	})}
 	r, tm := startProgress(t, context.Background(), &steps.Env{}, list, nil)
-	waitOutput(t, tm, "any other key: exit")
+	waitOutput(t, tm, "q/esc exit")
 	tm.Type("l")
 	waitOutput(t, tm, "diagnostic line")
-	tm.Type("x")
+	tm.Type("q")
 	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
 	if _, err := r.result(nil); !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want boom", err)
-	}
-}
-
-// Ctrl-C after a failure only leaves the view: the step's error comes back, not a cancel.
-func TestProgressCtrlCAfterFailureReturnsStepError(t *testing.T) {
-	boom := errors.New("boom")
-	list := []steps.Step{fake("broken", false, func(context.Context, *steps.Env) error { return boom })}
-	r, tm := startProgress(t, context.Background(), &steps.Env{}, list, nil)
-	waitOutput(t, tm, "any other key: exit")
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
-	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
-	_, err := r.result(nil)
-	if !errors.Is(err, boom) || errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want the step error and not a cancel", err)
 	}
 }
 
@@ -222,29 +174,31 @@ func TestProgressQuitBeforeDoneReturnsExecuteResult(t *testing.T) {
 	}
 }
 
+// runProgressThenQ runs RunProgress and presses q once the finished run's footer shows.
+func runProgressThenQ(t *testing.T, env *steps.Env, list []steps.Step) (steps.Report, error) {
+	t.Helper()
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	out := &syncBuf{}
+	go func() {
+		for !strings.Contains(out.String(), "q/esc exit") {
+			time.Sleep(10 * time.Millisecond)
+		}
+		pw.Write([]byte("q"))
+	}()
+	return RunProgress(context.Background(), pr, out, env, list, nil)
+}
+
 // RunProgress itself: a clean run returns the report and restores env.
 func TestRunProgressSuccess(t *testing.T) {
 	list := []steps.Step{fake("a", false, func(context.Context, *steps.Env) error { return nil })}
-	var out bytes.Buffer
 	env := &steps.Env{}
-	rep, err := RunProgress(context.Background(), strings.NewReader(""), &out, env, list, nil)
+	rep, err := runProgressThenQ(t, env, list)
 	if err != nil || len(rep.Applied) != 1 {
 		t.Fatalf("rep = %+v, err = %v", rep, err)
 	}
 	if env.Log != nil || env.Events != nil {
 		t.Error("env not restored")
-	}
-}
-
-// An external SIGINT makes p.Run return tea.ErrInterrupted; that is a cancel, not a failure.
-func TestProgressInterruptedIsCancel(t *testing.T) {
-	list := []steps.Step{fake("a", false, func(context.Context, *steps.Env) error { return nil })}
-	r := newProgressRun(context.Background(), &steps.Env{}, list)
-	tm := teatest.NewTestModel(t, r.m, teatest.WithInitialTermSize(80, 24))
-	r.start(tm.GetProgram(), nil)
-	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
-	if _, err := r.result(tea.ErrInterrupted); !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want one wrapping context.Canceled", err)
 	}
 }
 
@@ -256,7 +210,7 @@ func TestRunProgressWritesLogAfterExit(t *testing.T) {
 	})}
 	var orig bytes.Buffer
 	env := &steps.Env{Log: &orig}
-	if _, err := RunProgress(context.Background(), strings.NewReader(""), &bytes.Buffer{}, env, list, nil); err != nil {
+	if _, err := runProgressThenQ(t, env, list); err != nil {
 		t.Fatal(err)
 	}
 	if got := orig.String(); !strings.Contains(got, "==> manual upload instructions\n") {
@@ -281,7 +235,7 @@ func TestProgressAtWidth40(t *testing.T) {
 	tm := teatest.NewTestModel(t, r.m, teatest.WithInitialTermSize(40, 24))
 	r.start(tm.GetProgram(), nil)
 	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
-		return bytes.Contains(b, []byte("ctrl-c: cancel")) && bytes.Contains(b, []byte("first"))
+		return bytes.Contains(b, []byte("ctrl-c quit")) && bytes.Contains(b, []byte("first"))
 	}, teatest.WithDuration(5*time.Second), teatest.WithCheckInterval(10*time.Millisecond))
 	for _, line := range strings.Split(r.m.View(), "\n") {
 		if w := lipgloss.Width(line); w > 40 {
@@ -289,6 +243,8 @@ func TestProgressAtWidth40(t *testing.T) {
 		}
 	}
 	close(gate)
+	waitOutput(t, tm, "q/esc exit")
+	tm.Type("q")
 	tm.WaitFinished(t, teatest.WithFinalTimeout(5*time.Second))
 	if _, err := r.result(nil); err != nil {
 		t.Fatal(err)

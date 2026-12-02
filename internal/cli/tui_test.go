@@ -293,8 +293,8 @@ func (l *lockedBuf) String() string {
 	return l.b.String()
 }
 
-// Pressing q on the real form's review page quits: exit 130 and no chezmoi.toml.
-func TestQuitOnReviewPageExits130AndWritesNothing(t *testing.T) {
+// Discarding on the real form's review page quits with exit 0 and writes no chezmoi.toml.
+func TestDiscardOnReviewPageExits0AndWritesNothing(t *testing.T) {
 	home, shown := tuiSandbox(t)
 	t.Setenv("ATHOME_GITHUB_HANDLE", "octo") // a required field the test need not type
 	pr, pw, err := os.Pipe()
@@ -325,27 +325,38 @@ func TestQuitOnReviewPageExits130AndWritesNothing(t *testing.T) {
 			}
 		}
 	}
-	// Each page ends with one enter per field; the pages are five, then the review.
+	// Each step ends with one enter per field the user can edit (the handle is
+	// locked); the steps are five, then the review.
 	for _, page := range []struct {
 		title  string
 		fields int
-	}{{"Machine", 2}, {"Identity", 6}, {"Keys and secrets", 6}, {"Network", 2}, {"Extras", 7}} {
+	}{{"Step 1/5", 2}, {"Step 2/5", 5}, {"Step 3/5", 6}, {"Step 4/5", 2}, {"Step 5/5", 7}} {
 		waitFor(page.title)
-		pw.WriteString(strings.Repeat("\r", page.fields))
+		for range page.fields { // one enter at a time: the next one waits for the screen to change
+			seen := len(out.String())
+			pw.WriteString("\r")
+			for deadline := time.Now().Add(10 * time.Second); len(out.String()) == seen; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the screen did not change after enter in %s", page.title)
+				}
+			}
+		}
 	}
-	waitFor("enter apply, b back to edit, q quit")
+	waitFor("enter apply")
 	pw.WriteString("q")
+	waitFor("discard answers? [y/N]")
+	pw.WriteString("y")
 
 	select {
 	case code := <-exit:
-		if code != 130 {
-			t.Errorf("exit = %d, want 130", code)
+		if code != 0 {
+			t.Errorf("exit = %d, want 0", code)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("init did not exit after q on the review page")
+		t.Fatal("init did not exit after discarding on the review page")
 	}
-	if !errors.Is(formErr, tui.ErrQuit) {
-		t.Errorf("RunForm err = %v, want ErrQuit", formErr)
+	if !errors.Is(formErr, tui.ErrDiscarded) {
+		t.Errorf("RunForm err = %v, want ErrDiscarded", formErr)
 	}
 	if len(*shown) != 0 {
 		t.Errorf("screens after quit = %v", *shown)

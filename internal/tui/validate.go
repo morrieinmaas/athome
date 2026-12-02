@@ -24,74 +24,43 @@ func validOptionalEmail(s string) error {
 	return errors.New("not an email address (want name@host.tld)")
 }
 
-func validHandle(check func(context.Context, string) error, ctx context.Context, submitting func() bool) func(string) error {
-	once := overridable(func(v string) error {
-		if check == nil {
-			return nil
-		}
-		return check(ctx, v)
-	}, submitting)
-	return func(s string) error {
-		if strings.TrimSpace(s) == "" {
-			return errors.New("a GitHub handle is required")
-		}
-		return once(s)
+func validHandle(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return errors.New("a GitHub handle is required")
 	}
+	return nil
 }
 
-func validBitwardenURL(check func(context.Context, string) error, ctx context.Context, submitting func() bool) func(string) error {
-	once := overridable(func(v string) error {
-		if check == nil {
-			return nil
-		}
-		return check(ctx, v)
-	}, submitting)
-	return func(s string) error {
-		if s == "" {
-			return nil
-		}
-		if !strings.HasPrefix(s, "https://") {
-			return errors.New("must be empty or start with https://")
-		}
-		return once(s)
+func validBitwardenURL(s string) error {
+	if s != "" && !strings.HasPrefix(s, "https://") {
+		return errors.New("must be empty or start with https://")
 	}
+	return nil
 }
 
-// overridable wraps a network check. A value that passed is not checked again
-// (huh validates on enter and on blur). A failure that wraps ErrCheckUnavailable
-// is shown once and remembered: only a repeated submit (enter or tab, see
-// submitting) of the same value is then accepted, so offline machines can still
-// init. A blur (shift+tab, moving on) repeats the remembered message and never
-// accepts. Any other failure blocks every time.
-//
-// ponytail: the check runs synchronously inside Update, so the UI freezes for up
-// to the 5 s check timeout. Upgrade path: run it as a tea.Cmd and show a spinner.
-func overridable(check func(string) error, submitting func() bool) func(string) error {
-	var last, failed string
-	var passed, hasFailed bool
-	var failedErr error
+// withCheck adds the network check to a field's validator, for the line prompts
+// where there is no spinner: the check runs inside the validator, so before the
+// next prompt. Only a failure that wraps ErrCheckUnavailable can be overridden,
+// by entering the same value again, so offline machines can still init.
+func withCheck(base func(string) error, check func(context.Context, string) error, ctx context.Context) func(string) error {
+	if check == nil {
+		return base
+	}
+	var failed string
+	var hasFailed bool
 	return func(v string) error {
-		if passed && v == last {
-			return nil
-		}
-		if hasFailed && v == failed {
-			if submitting != nil && !submitting() {
-				return failedErr
-			}
-			last, passed = v, true
-			return nil
-		}
-		err := check(v)
-		if err == nil {
-			last, passed = v, true
-			return nil
-		}
-		if !errors.Is(err, ErrCheckUnavailable) {
+		if err := base(v); err != nil || v == "" {
 			return err
 		}
-		failed, hasFailed = v, true
-		failedErr = errors.New(err.Error() + " (press enter again to use it anyway)")
-		return failedErr
+		if hasFailed && v == failed {
+			return nil
+		}
+		err := check(ctx, v)
+		if errors.Is(err, ErrCheckUnavailable) {
+			failed, hasFailed = v, true
+			return errors.New(err.Error() + " (enter it again to use it anyway)")
+		}
+		return err
 	}
 }
 

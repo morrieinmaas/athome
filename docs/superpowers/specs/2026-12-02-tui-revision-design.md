@@ -31,8 +31,8 @@ Status: draft, 2026-12-02. Issue: to be linked.
 
 ### Structure
 
-- One root bubbletea program runs in the alt screen and hosts home, machines, the init form (the huh `Form` as a sub-model), review and progress as screen sub-models.
-- Progress suspends for interactive chezmoi through the existing suspend mechanism (`run.Suspending`), run as `tea.ExecProcess` inside the root program.
+- Two bubbletea programs, both in the alt screen. The root program hosts home, machines (with the add form), the init form (the huh `Form` as a sub-model) and review as screen sub-models. Progress is a second program, started after review applies or when update starts, with the same keys, footer and palette.
+- Progress suspends for interactive chezmoi through the existing suspend mechanism (`run.Suspending`), run as `tea.Exec` inside the progress program.
 - Init's finish summary prints after the program exits.
 
 ### Key contract (custom screens only)

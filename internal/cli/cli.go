@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -75,12 +74,12 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		usage(stdout)
 		return exitOK
 	case "version":
-		fmt.Fprintf(stdout, "athome %s (%s)\n", Version, Commit)
+		printVersion(stdout)
 		return exitOK
 	case "init":
 		return runInitCmd(args[1:], stdout, stderr)
 	case "update":
-		return runUpdate(args[1:], stdout, stderr)
+		return runUpdateCmd(args[1:], stdout, stderr)
 	case "secrets":
 		return runSecrets(args[1:], stdout, stderr)
 	case "teardown":
@@ -98,6 +97,16 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stderr, "athome: unknown command %q\n", args[0])
 	usage(stderr)
 	return exitUsage
+}
+
+// printVersion is the version and commit, and the repo when one is found.
+func printVersion(w io.Writer) {
+	fmt.Fprintf(w, "athome %s (%s)\n", Version, Commit)
+	if home, err := os.UserHomeDir(); err == nil {
+		if repo, err := findRepoRoot(home); err == nil {
+			fmt.Fprintf(w, "repo: %s\n", repo)
+		}
+	}
 }
 
 func usage(w io.Writer) {
@@ -263,33 +272,6 @@ func runInitEnv(env *steps.Env, stdout, stderr io.Writer) int {
 	}
 	printFinish(stdout, rep, env.Warnings, steps.FollowupLogPath())
 	return exitOK
-}
-
-// notifyContext and stepList are seams for tests.
-var (
-	notifyContext = signal.NotifyContext
-	stepList      = steps.All
-)
-
-// exit ends the process; tests replace it.
-var exit = os.Exit
-
-// exitInterrupted is the status bash gives a run ended by Ctrl-C (128 + SIGINT).
-const exitInterrupted = 130
-
-// bindCancel makes a signal at an open prompt abort the run like bash, instead of
-// taking the prompt's default: it cleans up and exits 130.
-func bindCancel(ctx context.Context, env *steps.Env, stderr io.Writer) {
-	if env.Ask == nil {
-		return
-	}
-	env.Ask.Done = ctx.Done()
-	env.Ask.OnCancel = func() {
-		// ponytail: SIGTERM at a prompt also exits 130 (bash would exit 143); exit 128+signo if it ever matters.
-		fmt.Fprint(stderr, "\nathome: interrupted\n")
-		env.RunCleanup()
-		exit(exitInterrupted)
-	}
 }
 
 // buildOptions turns the parsed flags into the config and step options.
@@ -461,6 +443,9 @@ func chezmoiCloneRoot(home string) string {
 	}
 	return root
 }
+
+// stepList is a seam for tests.
+var stepList = steps.All
 
 func environMap() map[string]string {
 	m := map[string]string{}

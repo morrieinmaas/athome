@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,7 +24,23 @@ type (
 		rep steps.Report
 		err error
 	}
+	// resumedMsg: a suspended step is over and the screen is back.
+	resumedMsg struct{}
+	// goHomeMsg: a screen asks to show home again.
+	goHomeMsg struct{}
 )
+
+// ErrBackHome is what RunProgress returns when the user went back to home from
+// a run that was started there.
+var ErrBackHome = errors.New("back to home")
+
+type fromHomeKey struct{}
+
+// WithFromHome marks a run as started from home, so its progress screen offers
+// esc to go back there.
+func WithFromHome(ctx context.Context) context.Context {
+	return context.WithValue(ctx, fromHomeKey{}, true)
+}
 
 type row struct {
 	name, state string
@@ -61,14 +78,21 @@ type progressModel struct {
 	started  chan struct{}
 	finished bool
 	canceled bool
+	asking   bool // the cancel prompt is up
+	fromHome bool
+	backHome bool
+	resumed  int // suspended steps that are over
 	cancel   context.CancelFunc
 	runCtx   context.Context
 	rep      steps.Report
 	err      error
-	height   int // terminal rows from the last tea.WindowSizeMsg; 0 until one arrives
+	start    time.Time
+	stop     time.Time // when the run ended
+	size
 }
 
 func (m *progressModel) Init() tea.Cmd {
+	m.start = time.Now()
 	return tea.Batch(m.spin.Tick, func() tea.Msg {
 		close(m.started)
 		return nil
@@ -76,6 +100,9 @@ func (m *progressModel) Init() tea.Cmd {
 }
 
 func (m *progressModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.resized(msg) {
+		return m, nil
+	}
 	switch msg := msg.(type) {
 	case eventMsg:
 		for i := range m.rows {
@@ -84,47 +111,90 @@ func (m *progressModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case doneMsg:
-		m.finished, m.rep, m.err = true, msg.rep, msg.err
+		m.finished, m.rep, m.err, m.asking, m.stop = true, msg.rep, msg.err, false, time.Now()
 		if msg.err != nil && (errors.Is(msg.err, context.Canceled) || (m.runCtx != nil && m.runCtx.Err() != nil)) {
 			m.canceled = true // Ctrl-C while the terminal was released: a cancel, not a failure to acknowledge
 		}
-		if msg.err == nil || m.canceled || errors.Is(msg.err, steps.ErrUpdateCancelled) { // a declined update is no failure: no held row
+		if m.canceled || errors.Is(msg.err, steps.ErrUpdateCancelled) { // nothing to read: a cancelled or declined run leaves at once
 			return m, tea.Quit
 		}
-	case tea.WindowSizeMsg:
-		m.height = msg.Height
+	case resumedMsg:
+		m.resumed++
+	case goHomeMsg:
+		m.backHome = true
+		return m, tea.Quit
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
 		return m, cmd
 	case tea.KeyMsg:
-		switch {
-		case msg.String() == "l":
-			m.showLog = !m.showLog
-		case m.finished: // a failed run: any other key, Ctrl-C included, leaves with the step's error
-			return m, tea.Quit
-		case msg.Type == tea.KeyCtrlC:
-			m.canceled = true
-			m.cancel()
-			return m, tea.Quit
-		}
+		return m.key(msg)
 	}
 	return m, nil
 }
 
-// stepLines renders one line per step.
+func (m *progressModel) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case isCtrlC(msg):
+		return m.cancelRun()
+	case m.asking:
+		if matches(msg, keyYes) {
+			return m.cancelRun()
+		}
+		m.asking = false
+	case matches(msg, keyLog):
+		m.showLog = !m.showLog
+	case !m.finished && matches(msg, keyEsc):
+		m.asking = true
+	case m.finished && matches(msg, keyEsc):
+		if msg.Type == tea.KeyEsc && m.fromHome {
+			return m, func() tea.Msg { return goHomeMsg{} }
+		}
+		return m, tea.Quit
+	}
+	return m, nil
+}
+
+func (m *progressModel) cancelRun() (tea.Model, tea.Cmd) {
+	m.canceled = true
+	m.cancel()
+	return m, tea.Quit
+}
+
+func (m *progressModel) elapsed() time.Duration {
+	end := m.stop
+	if end.IsZero() {
+		end = time.Now()
+	}
+	return end.Sub(m.start)
+}
+
+// count is the n of n/N: the steps that are over plus the one running.
+func (m *progressModel) count() int {
+	n := 0
+	for _, r := range m.rows {
+		if r.state != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// stepLines renders one line per step: the glyph, the name and, once it is
+// over, the word for how it ended.
 func (m *progressModel) stepLines() []string {
+	st := newStyles()
 	lines := make([]string, 0, len(m.rows))
 	for _, r := range m.rows {
 		switch r.state {
 		case "check", "apply":
 			lines = append(lines, fmt.Sprintf("%s %s", m.spin.View(), r.name))
 		case "done":
-			lines = append(lines, "✓ "+r.name)
+			lines = append(lines, st.ok.Render("✓")+" "+r.name+"  "+st.dim.Render("done"))
 		case "skip":
-			lines = append(lines, "- "+r.name+" (skipped)")
+			lines = append(lines, st.dim.Render("-")+" "+r.name+"  "+st.dim.Render("skipped"))
 		case "fail":
-			lines = append(lines, fmt.Sprintf("✗ %s: %v", r.name, r.err))
+			lines = append(lines, st.bad.Render("✗")+" "+r.name+"  "+st.bad.Render(fmt.Sprintf("failed: %v", r.err)))
 		default:
 			lines = append(lines, "  "+r.name)
 		}
@@ -147,19 +217,17 @@ func (m *progressModel) focusRow() int {
 	return last
 }
 
-// window picks h of the lines around focus.
-func window(lines []string, focus, h int) []string {
-	if h >= len(lines) {
-		return lines
+// foot lists the keys that work now: the prompt's, a running run's or a finished one's.
+func (m *progressModel) foot() []string {
+	switch {
+	case m.asking:
+		return footer(m.w, withHelp(keyYes, "y", "cancel"), withHelp(keyEsc, "n/esc/q", "resume"), keyCtrlC)
+	case !m.finished:
+		return footer(m.w, keyLog, withHelp(keyEsc, "esc/q", "cancel"), keyCtrlC)
+	case m.fromHome:
+		return footer(m.w, keyLog, withHelp(keyQOnly, "q", "exit"), withHelp(keyEscOnly, "esc", "home"), keyCtrlC)
 	}
-	start := focus - h/2
-	if start > len(lines)-h {
-		start = len(lines) - h
-	}
-	if start < 0 {
-		start = 0
-	}
-	return lines[start : start+h]
+	return footer(m.w, keyLog, withHelp(keyEsc, "q/esc", "exit"), keyCtrlC)
 }
 
 // View fits the terminal height once it is known: bubbletea drops the top lines
@@ -167,50 +235,42 @@ func window(lines []string, focus, h int) []string {
 // the running one, and the log gets the lines that are left, at least a third of
 // the screen when the steps alone would fill it.
 func (m *progressModel) View() string {
+	st := newStyles()
+	header := []string{st.title.Render("athome") + st.dim.Render(fmt.Sprintf("  %d/%d · %s", m.count(), len(m.rows), clock(m.elapsed())))}
+	foot := m.foot()
 	lines := m.stepLines()
-	var footer string
-	switch {
-	case m.finished && m.err != nil:
-		footer = "\nl: toggle log   any other key: exit\n"
-	case !m.finished:
-		footer = "\nl: toggle log   ctrl-c: cancel\n"
-	}
 	var log []string
 	if m.showLog {
-		log = strings.Split(strings.TrimRight(m.log.String(), "\n"), "\n")
-		if len(log) == 1 && log[0] == "" {
-			log = nil
+		if text := strings.TrimRight(m.log.String(), "\n"); text != "" {
+			log = strings.Split(text, "\n")
 		}
 	}
-	if m.height > 0 {
-		// The newline that ends the view counts as a line of its own.
-		body := m.height - 1 - strings.Count(footer, "\n")
-		if body < 1 {
-			body = 1
-		}
-		if m.showLog {
-			content := min(len(log), max(1, body/3-2))
-			if free := body - 2 - len(lines); free > content {
-				content = min(len(log), free)
-			}
-			log = log[len(log)-content:]
-			lines = window(lines, m.focusRow(), max(1, body-2-content))
-		} else {
-			lines = window(lines, m.focusRow(), body)
-		}
+	prompt := 0
+	if m.asking {
+		prompt = 2
 	}
-	var b strings.Builder
-	for _, l := range lines {
-		b.WriteString(l + "\n")
-	}
+	room := m.room(len(header) + len(foot) + prompt)
 	if m.showLog {
-		b.WriteString("\n--- run log ---\n")
-		for _, l := range log {
-			b.WriteString(l + "\n")
+		content := min(len(log), max(1, room/3-2))
+		if free := room - 2 - len(lines); free > content {
+			content = min(len(log), free)
 		}
+		log = log[len(log)-content:]
+		lines = window(lines, m.focusRow(), max(1, room-2-content))
+		lines = append(append(lines, "", "--- run log ---"), log...)
+	} else {
+		lines = window(lines, m.focusRow(), room)
 	}
-	b.WriteString(footer)
-	return b.String()
+	if m.asking {
+		lines = append(lines, "", "cancel the run? [y/N]")
+	}
+	return frame(m.h, header, lines, foot)
+}
+
+// clock is mm:ss.
+func clock(d time.Duration) string {
+	s := int(d.Seconds())
+	return fmt.Sprintf("%02d:%02d", s/60, s%60)
 }
 
 // progressRun ties a progressModel to steps.Execute: it runs the steps in a
@@ -223,8 +283,6 @@ type progressRun struct {
 	list     []steps.Step
 	origLog  io.Writer
 	origEv   func(steps.Event)
-	release  func() error // the terminal hand-over around fn; nil means p's own
-	restore  func() error
 	running  atomic.Bool // the program is alive: only then may the terminal be handed over
 	finished chan struct{}
 	rep      steps.Report // Execute's own result, set before finished closes
@@ -264,22 +322,7 @@ func (r *progressRun) start(p *tea.Program, wire func(around func(func()))) {
 		p.Send(eventMsg(e))
 	}
 	if wire != nil {
-		release, restore := r.release, r.restore
-		if release == nil {
-			release = p.ReleaseTerminal
-		}
-		if restore == nil {
-			restore = p.RestoreTerminal
-		}
-		wire(func(fn func()) {
-			if !r.running.Load() { // the view quit: nothing to release, and restoring would revive a dead program
-				fn()
-				return
-			}
-			_ = release()
-			defer func() { _ = restore() }()
-			fn()
-		})
+		wire(func(fn func()) { r.suspend(p, fn) })
 	}
 	go func() {
 		defer close(r.finished)
@@ -291,6 +334,34 @@ func (r *progressRun) start(p *tea.Program, wire func(around func(func()))) {
 		r.rep, r.err = rep, err
 		p.Send(doneMsg{rep, err})
 	}()
+}
+
+// funcExec runs a function as tea's exec command, which hands the terminal over
+// for the duration: bubbletea leaves the alt screen first and restores it after.
+type funcExec struct{ fn func() }
+
+func (f funcExec) Run() error        { f.fn(); return nil }
+func (funcExec) SetStdin(io.Reader)  {}
+func (funcExec) SetStdout(io.Writer) {}
+func (funcExec) SetStderr(io.Writer) {}
+
+// suspend runs fn with the terminal handed over (sudo, interactive commands,
+// prompts), through the program's own exec, and returns when it is done. A
+// program that has quit has no screen to hand over: fn just runs.
+func (r *progressRun) suspend(p *tea.Program, fn func()) {
+	if !r.running.Load() {
+		fn()
+		return
+	}
+	done := make(chan struct{})
+	p.Send(tea.Exec(funcExec{fn}, func(error) tea.Msg {
+		close(done)
+		return resumedMsg{}
+	})())
+	select {
+	case <-done:
+	case <-r.ctx.Done(): // the run was cancelled or the program quit before it ran fn
+	}
 }
 
 // result waits for the steps to stop, restores env and maps the end of the
@@ -305,8 +376,8 @@ func (r *progressRun) result(runErr error) (steps.Report, error) {
 		io.WriteString(r.origLog, r.m.log.String())
 	}
 	switch {
-	case errors.Is(runErr, tea.ErrInterrupted): // an external SIGINT, like Ctrl-C in the view
-		return r.m.rep, fmt.Errorf("run canceled: %w", context.Canceled)
+	case r.m.backHome:
+		return r.m.rep, ErrBackHome
 	case runErr != nil:
 		return r.m.rep, runErr
 	case r.m.canceled:
@@ -319,13 +390,17 @@ func (r *progressRun) result(runErr error) (steps.Report, error) {
 
 // RunProgress runs list through steps.Execute in a goroutine while showing one
 // line per step. wire, if set, is called once with an around func that suspends
-// the screen for fn (sudo, interactive commands, prompts). On failure the view
-// stays until a key press, then the Execute error is returned; Ctrl-C cancels
-// the run and returns an error wrapping context.Canceled.
+// the screen for fn (sudo, interactive commands, prompts). The view stays after
+// the run until q or esc, then the Execute error is returned (nil after a
+// success); esc goes back home when the run was started there (ErrBackHome), and
+// Ctrl-C or a confirmed cancel stops the run and returns an error wrapping
+// context.Canceled.
 func RunProgress(ctx context.Context, in io.Reader, out io.Writer, env *steps.Env, list []steps.Step, wire func(around func(func()))) (steps.Report, error) {
 	r := newProgressRun(ctx, env, list)
 	defer r.cancel()
-	p := tea.NewProgram(r.m, tea.WithInput(in), tea.WithOutput(out))
+	r.m.fromHome = ctx.Value(fromHomeKey{}) != nil
+	p := tea.NewProgram(r.m, tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen(), tea.WithoutSignalHandler())
+	defer context.AfterFunc(ctx, p.Quit)() // a signal cancels ctx; the caller maps it to its exit status
 	r.start(p, wire)
 	_, runErr := p.Run()
 	r.running.Store(false)

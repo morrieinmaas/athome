@@ -1,57 +1,50 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"github.com/morrieinmaas/athome/internal/machines"
 	"github.com/morrieinmaas/athome/internal/tui"
 )
 
-// Seams for tests: the view and the machine operations (which reach over ssh).
+// Seams for tests: the machine operations (which reach over ssh).
 var (
-	runMachinesView = tui.RunMachines
-	machinesAdd     = machines.Add
-	machinesSync    = machines.Sync
-	machinesRemove  = machines.Remove
+	machinesAdd    = machines.Add
+	machinesSync   = machines.Sync
+	machinesRemove = machines.Remove
 )
 
-// runMachinesScreen shows the machines view and runs the chosen action plainly,
-// so ssh, gh login and the notes use the terminal once the view has exited.
-// back returns to the home screen.
-func runMachinesScreen(stdout, stderr io.Writer) (code int, back bool) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		fmt.Fprintf(stderr, "athome machines: %v\n", err)
-		return exitError, false
-	}
-	var listing bytes.Buffer
-	if err := machines.List(home, &listing); err != nil {
-		return report(stderr, "athome machines", err), false
-	}
-	info := tui.MachinesInfo{Listing: listing.String(), User: os.Getenv("USER")}
-	if ms, err := machines.Load(home); err == nil {
-		for _, m := range ms {
-			info.Names = append(info.Names, m.Name)
-		}
-	}
+// machinesInfo is what the machines screen shows: the inventory, the tag a new
+// machine gets and the add form's default user. An inventory that cannot be
+// read is reported on the screen.
+func machinesInfo(home string) tui.MachinesInfo {
+	info := tui.MachinesInfo{User: os.Getenv("USER")}
 	if v := strings.TrimPrefix(Version, "v"); plainVersion.MatchString(v) {
 		info.Tag = "v" + v
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	res, err := runMachinesView(ctx, os.Stdin, os.Stdout, info)
-	if err != nil {
-		fmt.Fprintf(stderr, "athome machines: %v\n", err)
-		return exitError, false
+	if home == "" {
+		return info
 	}
+	ms, err := machines.Load(home)
+	if err != nil {
+		info.Err = fmt.Sprintf("athome machines: %v", err)
+		return info
+	}
+	for _, m := range ms {
+		info.Rows = append(info.Rows, tui.MachineRow{Name: m.Name, Host: m.Address(), State: fmt.Sprintf("%s · %d repos", m.Scope, len(m.Repos))})
+	}
+	return info
+}
+
+// runMachineAction runs the action the machines screen chose plainly, so ssh,
+// gh login and the notes use the terminal once the screen has exited.
+func runMachineAction(ctx context.Context, home string, res tui.MachinesResult, stdout, stderr io.Writer) int {
 	d := machineDeps(home, stdout, stderr)
+	var err error
 	switch res.Action {
 	case "add":
 		err = machinesAdd(ctx, d, res.Machine)
@@ -61,11 +54,9 @@ func runMachinesScreen(stdout, stderr io.Writer) (code int, back bool) {
 		err = machinesSync(ctx, d, "", true)
 	case "remove":
 		err = machinesRemove(ctx, d, res.Name, false)
-	default:
-		return exitOK, true
 	}
 	if err != nil {
-		return report(stderr, "athome machine", err), false
+		return report(stderr, "athome machine", err)
 	}
-	return exitOK, false
+	return exitOK
 }

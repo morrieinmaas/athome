@@ -73,6 +73,7 @@ func tmpFile(t *testing.T, name, content string) string {
 
 func TestVersion(t *testing.T) {
 	sandbox(t)
+	inNoRepo(t)
 	code, out, _ := runMain("version")
 	if code != 0 || out != "athome dev (none)\n" {
 		t.Errorf("Main(version) = %d, %q; want 0, %q", code, out, "athome dev (none)\n")
@@ -81,12 +82,23 @@ func TestVersion(t *testing.T) {
 
 func TestVersionSetAtBuildTime(t *testing.T) {
 	sandbox(t)
+	inNoRepo(t)
 	oldV, oldC := cli.Version, cli.Commit
 	t.Cleanup(func() { cli.Version, cli.Commit = oldV, oldC })
 	cli.Version, cli.Commit = "1.2.3", "abc1234"
 	code, out, _ := runMain("version")
 	if code != 0 || out != "athome 1.2.3 (abc1234)\n" {
 		t.Errorf("Main(version) = %d, %q; want 0, %q", code, out, "athome 1.2.3 (abc1234)\n")
+	}
+}
+
+// The commit and the repo are shown by version, not by the home screen.
+func TestVersionShowsTheRepo(t *testing.T) {
+	sandbox(t)
+	repo := inRepo(t)
+	t.Setenv("ATHOME_REPO", repo)
+	if _, out, _ := runMain("version"); !strings.HasSuffix(out, "\nrepo: "+repo+"\n") {
+		t.Errorf("version = %q, want a repo line for %s", out, repo)
 	}
 }
 

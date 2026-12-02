@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -56,8 +55,7 @@ func TestFormReuploadHidesUploadQuestion(t *testing.T) {
 	}{{"reupload", true}, {"use", false}} {
 		st := newFormState(Seed{Values: map[string]string{"useBitwarden": "false"}, KeyExists: true})
 		st.ssh = c.ssh
-		f := st.pages(context.Background())[2]().WithKeyMap(quitKeys)
-		f.SubmitCmd, f.CancelCmd = tea.Quit, tea.Quit
+		f := stepForm(st, 2)
 		f.Init()
 		pump(f, tea.WindowSizeMsg{Width: 80, Height: 24})
 		pump(f, enter) // useBitwarden

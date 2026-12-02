@@ -14,6 +14,7 @@ import (
 
 type machineCalls struct{ calls []string }
 
+// machinesSandbox makes the home screen pick the machines screen's result res.
 func machinesSandbox(t *testing.T, res tui.MachinesResult) (*machineCalls, *tui.MachinesInfo) {
 	t.Helper()
 	home, _ := tuiSandbox(t)
@@ -25,14 +26,11 @@ func machinesSandbox(t *testing.T, res tui.MachinesResult) (*machineCalls, *tui.
 	}
 	c := &machineCalls{}
 	info := &tui.MachinesInfo{}
-	oldView, oldAdd, oldSync, oldRm, oldHome := runMachinesView, machinesAdd, machinesSync, machinesRemove, runHome
-	t.Cleanup(func() {
-		runMachinesView, machinesAdd, machinesSync, machinesRemove, runHome = oldView, oldAdd, oldSync, oldRm, oldHome
-	})
-	runHome = func(io.Reader, io.Writer, tui.HomeInfo) (string, error) { return "machines", nil }
-	runMachinesView = func(_ context.Context, _ io.Reader, _ io.Writer, i tui.MachinesInfo) (tui.MachinesResult, error) {
+	oldAdd, oldSync, oldRm, oldHome := machinesAdd, machinesSync, machinesRemove, runHome
+	t.Cleanup(func() { machinesAdd, machinesSync, machinesRemove, runHome = oldAdd, oldSync, oldRm, oldHome })
+	runHome = func(_ context.Context, _ io.Reader, _ io.Writer, _ tui.HomeInfo, i tui.MachinesInfo) (tui.HomeResult, error) {
 		*info = i
-		return res, nil
+		return tui.HomeResult{Choice: "machines", Machines: res}, nil
 	}
 	machinesAdd = func(_ context.Context, _ machines.Deps, m machines.Machine) error {
 		c.calls = append(c.calls, "add "+m.Name+" "+m.Athome)
@@ -66,24 +64,9 @@ func TestMachinesScreenDispatch(t *testing.T) {
 		if len(calls.calls) != 1 || calls.calls[0] != c.want {
 			t.Errorf("calls = %v, want %q", calls.calls, c.want)
 		}
-		if !strings.Contains(info.Listing, "box") || len(info.Names) != 1 || info.Names[0] != "box" {
+		if len(info.Rows) != 1 || info.Rows[0] != (tui.MachineRow{Name: "box", Host: "u@h", State: "work/x · 0 repos"}) {
 			t.Errorf("info = %+v", info)
 		}
-	}
-}
-
-func TestMachinesScreenBackReturnsHome(t *testing.T) {
-	calls, _ := machinesSandbox(t, tui.MachinesResult{Action: "back"})
-	n := 0
-	runHome = func(io.Reader, io.Writer, tui.HomeInfo) (string, error) {
-		n++
-		if n == 1 {
-			return "machines", nil
-		}
-		return "quit", nil
-	}
-	if code, _, _ := run2(); code != 0 || n != 2 || len(calls.calls) != 0 {
-		t.Errorf("exit %d home shown %d times, calls %v", code, n, calls.calls)
 	}
 }
 

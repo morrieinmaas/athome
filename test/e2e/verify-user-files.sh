@@ -24,6 +24,15 @@ check() {
   shift
   if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi
 }
+# check_show <desc> <cmd>...: like check, and the command's output when it fails.
+check_show() {
+  local d="$1" out
+  shift
+  if out="$("$@" 2>&1)"; then ok "$d"; else
+    bad "$d"
+    printf '%s\n' "$out" | head -n 8
+  fi
+}
 refute() {
   local d="$1"
   shift
@@ -157,7 +166,7 @@ same "AC2 tmux loads athome's settings" \
   "$(tmux -L "$sock" -f "$HOME/.config/tmux/tmux.conf" new-session -d \; show-environment -g CANOPY_STORE 2>&1)" \
   "CANOPY_STORE=$HOME/.local/share/canopy"
 tmux -L "$sock" kill-server 2>/dev/null
-check "AC2 jj reads the drop-in" with_tools jj config list --user
+check_show "AC2 jj reads the drop-in" with_tools jj config list --user
 check "AC2 podman has its drop-in" test -f "$HOME/.config/containers/containers.conf.d/athome.conf"
 printf 'declare -F use_rbw >/dev/null && export PROBE=ok\n' >"$HOME/.envrc"
 (cd "$HOME" && direnv allow . 2>/dev/null)
@@ -166,13 +175,19 @@ same "AC2 grofe conf.d starts with the environment" "$(ls "$HOME/.config/grofe/c
 same "AC2 grofe conf.d ends with 99-athome" "$(ls "$HOME/.config/grofe/conf.d" | tail -n 1)" "99-athome.toml"
 gsock="e2e-g-$$"
 grofe -L "$gsock" new-session -d 2>/dev/null
-check "AC2 grofe status source read the environment" test -n "$(grofe -L "$gsock" show -gv 'status-format[0]' 2>/dev/null)"
+grofe_status() { out="$(grofe -L "$gsock" show -gv 'status-format[0]')" && [ -n "$out" ] && echo "$out"; }
+check_show "AC2 grofe status source read the environment" grofe_status
 grofe -L "$gsock" kill-server 2>/dev/null
 check "AC19 an absent nvim gets athome's tree" test -f "$HOME/.config/nvim/init.lua"
 check "AC19 and the .athome marker" test -e "$HOME/.config/nvim/.athome"
-check "AC20 mise installs every tool of conf.d/athome.toml" bash -c '
-  tools="$(awk "/^\\[tools\\]/ { on = 1; next } /^\\[/ { on = 0 } on && /=/ { gsub(/[\" ]/, \"\", \$1); print \$1 }" "$HOME/.config/mise/conf.d/athome.toml")"
-  [ -n "$tools" ] && installed="$(MISE_DATA_DIR="$ORIG_HOME/.local/share/mise" MISE_TRUSTED_CONFIG_PATHS="$HOME/.config/mise" mise ls --installed)" && for t in $tools; do grep -qF "${t#*:}" <<<"$installed" || exit 1; done'
+mise_tools_installed() {
+  local tools installed t
+  tools="$(awk '/^\[tools\]/ { on = 1; next } /^\[/ { on = 0 } on && /=/ { gsub(/[" ]/, "", $1); print $1 }' "$HOME/.config/mise/conf.d/athome.toml")"
+  [ -n "$tools" ] || { echo "no tools in conf.d/athome.toml"; return 1; }
+  installed="$(with_tools mise ls --installed)" || { echo "$installed"; return 1; }
+  for t in $tools; do grep -qF "${t#*:}" <<<"$installed" || { echo "not installed: $t"; return 1; }; done
+}
+check_show "AC20 mise installs every tool of conf.d/athome.toml" mise_tools_installed
 
 echo "-- a setting below the include beats athome's (AC4)"
 printf '[core]\n\teditor = vi\n' >>"$HOME/.config/git/config"
@@ -191,7 +206,12 @@ check "AC5 athome files sync --yes restores the include" grep -qxF "$ZSH_HOOK" "
 printf 'export X=1\n' >"$HOME/.zshrc"
 ATHOME_SKIP_MISE=1 timeout 600 chezmoi apply </dev/null >"$HOME/apply.log" 2>&1 || bad "chezmoi apply failed or timed out: $(tail -n 5 "$HOME/apply.log")"
 refute "AC5 chezmoi apply with no TTY does not" grep -qxF "$ZSH_HOOK" "$HOME/.zshrc"
-check "AC5 athome status reports it" bash -c 'athome status 2>&1 | grep -qx "include removed: .zshrc"'
+status_out="$(athome status 2>&1)"
+if grep -qx "include removed: .zshrc" <<<"$status_out"; then ok "AC5 athome status reports it"; else
+  bad "AC5 athome status reports it"
+  printf '%s\n' "$status_out" | head -n 12
+  tail -n 5 "$HOME/apply.log"
+fi
 
 echo "-- the repo's own hook runs next to athome's (AC11)"
 mkdir -p "$HOME/hookrepo"
@@ -232,6 +252,7 @@ if git rev-parse -q --verify refs/tags/v0.6.0 >/dev/null; then
   # What v0.6.0 left behind: its whole-file bodies, with chezmoi's state recording them.
   chezmoi apply --force --exclude=scripts --source "$old/home" >/dev/null 2>&1 || bad "v0.6.0 apply failed"
   printf 'export MINE=1\n' >>"$HOME/.zshenv"
+  rm -f "$HOME/.local/state/athome/files/state.json" # a v0.6.0 home never ran this athome
   init_home
   same "AC12 .config/git/config is a stub" "$(cat "$HOME/.config/git/config")" "$(printf '# athome\n[include]\n\tpath = athome.gitconfig')"
   same "AC12 tmux.conf is a stub" "$(cat "$HOME/.config/tmux/tmux.conf")" "$(pair 'source-file -q ~/.config/tmux/athome.conf')"

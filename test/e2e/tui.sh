@@ -21,7 +21,7 @@ tm() { tmux -L "$sock" "$@"; }
 cleanup() { tm kill-server >/dev/null 2>&1 || true; rm -rf "$tmp"; }
 trap cleanup EXIT
 
-version="$("$bin" version | awk '{print $2}')"
+version="$("$bin" version | awk 'NR==1 {print $2}')"
 sed "s/@VERSION@/$version/" "$root/test/e2e/testdata/home_not_set_up.golden" >"$tmp/home.golden"
 
 mkdir -p "$tmp/home" "$tmp/work"

@@ -5,7 +5,7 @@
 #
 # run_AFTER_ (not a plain run_06), on purpose. chezmoi applies plain run_ scripts
 # BEFORE it deploys the dotfiles + externals, so a plain run_ here fires before
-# ~/.config/mise/config.toml exists → mise sees zero tools and installs NOTHING.
+# ~/.config/mise/conf.d/athome.toml exists → mise sees zero tools and installs NOTHING.
 # That left a fresh machine's FIRST apply with an empty mise toolchain (tools
 # only appeared on a later `czu`, once the config was on disk). run_after_ runs
 # after files + externals are in place, so the config is guaranteed present.
@@ -45,7 +45,7 @@ if ! command -v mise >/dev/null 2>&1; then
   exit 0
 fi
 
-cfg="$HOME/.config/mise/config.toml"
+cfg="$HOME/.config/mise/conf.d/athome.toml"
 if [ ! -f "$cfg" ]; then
   # Defensive: run_after_ guarantees the config is deployed by now, so this
   # shouldn't fire. If it ever does, bail LOUDLY (not a silent success) so the

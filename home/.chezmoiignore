@@ -31,3 +31,9 @@ Library/**
 .config/systemd/user/canopy-tmux.service
 Pictures/**
 {{- end }}
+
+{{- /* A ~/.config/nvim without .athome is the user's own config: athome leaves it alone. */}}
+{{- $nvim := joinPath .chezmoi.homeDir ".config" "nvim" }}
+{{- if and (stat $nvim) (not (stat (joinPath $nvim ".athome"))) }}
+.config/nvim/**
+{{- end }}

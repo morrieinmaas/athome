@@ -1,4 +1,5 @@
-# ~/.config/direnv/direnvrc — managed by chezmoi
+# ~/.config/direnv/lib/athome.sh — managed by chezmoi; direnv loads every file in
+# lib/ next to your own ~/.config/direnv/direnvrc.
 # shellcheck shell=bash
 # (direnv evaluates this file in bash; the directive silences SC2148 since a
 # sourced config has no shebang.)

@@ -209,7 +209,7 @@ athome/
     ├── .chezmoidata/pins.toml     the grofe and canopy versions
     ├── .chezmoiexternal.toml.tmpl   things cloned from elsewhere (zinit, tmux plugins…)
     ├── .chezmoiscripts/       numbered setup scripts
-    ├── modify_dot_zshrc, dot_zsh/   the shell (~/.zsh/athome.zsh)
+    ├── dot_zsh/                     the shell (~/.zsh/athome.zsh)
     ├── dot_gitconfig-*.tmpl   git identities and signing (settings: dot_config/git/)
     ├── private_dot_ssh/       SSH config (athome/base.conf + the ~/.ssh/config hook)
     └── dot_config/            ghostty, tmux, canopy, nvim, niri, mise, direnv, …

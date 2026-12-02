@@ -1,4 +1,7 @@
-# ~/.config/ghostty/config — managed by chezmoi (templated for per-OS bits).
+# ~/.config/ghostty/athome — managed by chezmoi (templated for per-OS bits).
+# Your ~/.config/ghostty/config pulls it in with `config-file = ?athome`, which
+# ghostty loads AFTER the whole config, so what is set here beats the same key in
+# your config. Put overrides in ~/.config/ghostty/local, loaded last.
 # Family name must match exactly what ghostty resolves (`ghostty +list-fonts`):
 # the Nerd Font registers as "JetBrainsMono Nerd Font Mono" — NOT
 # "JetBrains Mono Nerd Font". A mismatch silently falls back to a non-Nerd
@@ -116,7 +119,9 @@ minimum-contrast = 1.5
 faint-opacity = 0.75
 
 # Runtime theme override written by `theme` (~/.local/bin/theme). Kept in its
-# own unmanaged file so picking a theme never edits this chezmoi-managed config
-# (which made the next apply prompt, or silently revert the pick). Loaded after
-# this whole file, so its `theme =` wins; `?` = fine if it doesn't exist yet.
+# own file so picking a theme never edits this chezmoi-managed file (which made
+# the next apply prompt, or silently revert the pick). Loaded after this whole
+# file, so its `theme =` wins; `?` = fine if it doesn't exist yet. `local` is
+# yours, loaded last, so it beats everything above.
 config-file = ?theme
+config-file = ?local

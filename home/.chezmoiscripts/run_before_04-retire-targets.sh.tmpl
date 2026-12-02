@@ -1,0 +1,14 @@
+#!/bin/sh
+# Config athome no longer ships moves to the run's backup folder instead of being
+# deleted (this replaces .chezmoiremove).
+#
+# yazi was replaced by superfile; its config and installed plugins (piper) go.
+# nvim's lazy.lua and lazy-lock.json go only while the tree is athome's, which is
+# what ~/.config/nvim/.athome says; a config of your own is never touched.
+set -eu
+
+{{ include ".chezmoitemplates/backup.sh" }}
+athome_backup "$HOME/.config/yazi"
+if [ -e "$HOME/.config/nvim/.athome" ]; then
+  athome_backup "$HOME/.config/nvim/lua/config/lazy.lua" "$HOME/.config/nvim/lazy-lock.json"
+fi

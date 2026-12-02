@@ -1,3 +1,5 @@
+# ~/.config/mise/conf.d/athome.toml, managed by chezmoi. A mise config.toml of
+# your own outranks this drop-in.
 # Global tool versions — overridden per-project by .mise.toml
 #
 # mise is the single cross-platform installer for ALL portable tooling on both

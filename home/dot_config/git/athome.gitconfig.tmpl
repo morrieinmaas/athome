@@ -1,7 +1,7 @@
-# ~/.config/git/config — athome's git settings, managed by chezmoi; apply
-# replaces edits here. ~/.gitconfig is yours, and `git config --global` writes
-# there. git reads this file first and ~/.gitconfig after, so a value set in
-# ~/.gitconfig wins.
+# ~/.config/git/athome.gitconfig — athome's git settings, managed by chezmoi;
+# apply replaces edits here. Your ~/.config/git/config includes it through one
+# marked line, so a value you set below that line wins. ~/.gitconfig is yours
+# too, and `git config --global` writes there; git reads it after this file.
 
 [user]
     name  = {{ .name_personal }}

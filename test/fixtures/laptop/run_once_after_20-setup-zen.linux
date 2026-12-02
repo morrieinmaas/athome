@@ -51,6 +51,13 @@ if [[ -z "$zen_bin" ]]; then
   exit 0
 fi
 dist="$(dirname "$(readlink -f "$zen_bin")")/distribution"
+# An existing policies.json is copied to the backup folder once, before the first write.
+backup_policies() {
+  [ -f "$dist/policies.json" ] || return 0
+  local to="${ATHOME_BACKUP_DIR:-$HOME/.local/state/athome/backup/system}/zen"
+  mkdir -p "$to" && cp -p "$dist/policies.json" "$to/policies.json" 2>/dev/null || true
+}
+backup_policies
 sudo mkdir -p "$dist"
 printf '%s\n' "$POLICIES" | sudo tee "$dist/policies.json" >/dev/null
 echo "==> wrote Zen extension policy → $dist/policies.json (installed on next launch)"

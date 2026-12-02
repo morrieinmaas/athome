@@ -8,8 +8,10 @@
 # Idempotent: re-running just refreshes the symlinks. If an old real copy of an
 # item is sitting in ~/.claude (e.g. from when the external deployed there
 # directly), it's the same synced content now living in ~/.config/agents, so we
-# replace it with a symlink.
+# replace it with a symlink (the copy goes to the backup folder).
 set -euo pipefail
+
+{{ include ".chezmoitemplates/backup.sh" }}
 
 src="$HOME/.config/agents"
 [ -d "$src" ] || exit 0   # agentsRepo empty / external skipped → nothing to link
@@ -19,8 +21,8 @@ linked=()
 for item in CLAUDE.md AGENTS.md AGENTIC-SYSTEMS.md RTK.md skills agents; do
   [ -e "$src/$item" ] || continue
   target="$HOME/.claude/$item"
-  # A real (non-symlink) file/dir in the way is the old synced copy → drop it.
-  if [ -e "$target" ] && [ ! -L "$target" ]; then rm -rf "$target"; fi
+  # A real (non-symlink) file/dir in the way is the old synced copy → back it up.
+  if [ -e "$target" ] && [ ! -L "$target" ]; then athome_backup "$target"; fi
   ln -sfn "$src/$item" "$target"
   linked+=("$item")
 done

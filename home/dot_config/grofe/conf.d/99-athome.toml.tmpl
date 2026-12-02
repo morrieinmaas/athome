@@ -1,6 +1,6 @@
-# ~/.config/grofe/user.toml, managed by chezmoi. The port of
-# ~/.config/canopy/user.conf to grofe, and like it the last layer grofe
-# reads, after every canopy fragment in conf.d, so anything set here wins.
+# ~/.config/grofe/conf.d/99-athome.toml, managed by chezmoi. The port of
+# ~/.config/canopy/user.conf to grofe; it sorts after every canopy fragment in
+# conf.d, and your own ~/.config/grofe/user.toml is read after it and wins.
 # What lives here is what canopy cannot ship: keys that launch this
 # machine's tools, a status bar that calls this machine's scripts, and the
 # settings the plugins read.
@@ -26,6 +26,13 @@
 #                   each segment is a status source now, and a segment shows
 #                   when its source has something to say; to switch one off,
 #                   delete its [status.sources.<name>] table below
+
+# Always grofe's own defaults and keys (pane gaps, rounded frames, grofe's
+# prefix table). Without this the name that starts the server decides, and a
+# server first started as `tmux` switches to tmux's stock look and keys for its
+# whole life, even for a `grofe` client. Scripts still find it through $TMUX
+# and the `tmux` link grofe puts on every pane's PATH under both identities.
+compat-identity = "grofe"
 
 # --- what canopy does not set ------------------------------------------------
 

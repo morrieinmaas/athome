@@ -46,7 +46,7 @@ same() { # same <desc> <got> <want>
 
 # use_home <dir>: every following command runs against this home, with its own mise shims.
 # with_tools <cmd>...: run a mise tool of the main scenario against this home's config.
-with_tools() { MISE_DATA_DIR="$ORIG_HOME/.local/share/mise" MISE_TRUSTED_CONFIG_PATHS="$HOME/.config/mise:$ORIG_HOME/.config/mise" "$@"; }
+with_tools() { (cd "$HOME" && MISE_DATA_DIR="$ORIG_HOME/.local/share/mise" "$@"); }
 use_home() {
   export HOME="$1" XDG_CONFIG_HOME="$1/.config" XDG_STATE_HOME="$1/.local/state" XDG_DATA_HOME="$1/.local/share"
   export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$BASE_PATH"
@@ -174,6 +174,7 @@ same "AC2 direnv loads athome's lib" "$(cd "$HOME" && direnv exec . printenv PRO
 same "AC2 grofe conf.d starts with the environment" "$(ls "$HOME/.config/grofe/conf.d" | head -n 1)" "00-athome-env.toml"
 same "AC2 grofe conf.d ends with 99-athome" "$(ls "$HOME/.config/grofe/conf.d" | tail -n 1)" "99-athome.toml"
 GROFE="$ORIG_HOME/.local/lib/grofe/grofe"
+cp "$ORIG_HOME"/.config/grofe/conf.d/*canopy* "$HOME/.config/grofe/conf.d/" 2>/dev/null || echo "no canopy fragments in $ORIG_HOME/.config/grofe/conf.d"
 gsock="e2e-g-$$"
 "$GROFE" -L "$gsock" new-session -d 2>/dev/null
 grofe_status() { out="$("$GROFE" -L "$gsock" show -gv 'status-format[0]')" && [ -n "$out" ] && echo "$out"; }
@@ -205,6 +206,7 @@ printf 'export X=1\n' >"$HOME/.zshrc"
 athome files sync --yes >"$HOME/update.log" 2>&1 </dev/null || bad "athome files sync failed: $(tail -n 5 "$HOME/update.log")"
 check "AC5 athome files sync --yes restores the include" grep -qxF "$ZSH_HOOK" "$HOME/.zshrc"
 printf 'export X=1\n' >"$HOME/.zshrc"
+mkdir -p "$HOME/.local/bin" && cp "$(command -v athome)" "$HOME/.local/bin/athome"
 ATHOME_SKIP_MISE=1 timeout 600 chezmoi apply </dev/null >"$HOME/apply.log" 2>&1 || bad "chezmoi apply failed or timed out: $(tail -n 5 "$HOME/apply.log")"
 refute "AC5 chezmoi apply with no TTY does not" grep -qxF "$ZSH_HOOK" "$HOME/.zshrc"
 status_out="$(athome status 2>&1)"

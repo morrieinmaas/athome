@@ -3,18 +3,21 @@ package files
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 )
 
-// edit is one user file to write.
+// edit is one user file to write, and the state it has once written.
 type edit struct {
 	rel    string
 	file   userFile
 	data   string
 	backup bool // old athome lines were dropped: keep the old file
+	target Target
 }
 
 // Sync brings every user file in line with the spec and records the result in
@@ -32,6 +35,11 @@ func Sync(ctx context.Context, env Env) error {
 				}
 			}
 			if err := e.file.write(e.data); err != nil {
+				return err
+			}
+			// Saved per file, so a failure further down keeps what was done.
+			s.st.Targets[e.rel] = e.target
+			if err := saveState(s.home, s.st); err != nil {
 				return err
 			}
 		}
@@ -85,29 +93,33 @@ func (p *planner) plan() ([]edit, error) {
 	return edits, nil
 }
 
-// planFile computes one file's new lines with fn, and the edit when they differ.
-func (p *planner) planFile(rel string, fn func(lines []string, t Target) ([]string, Target, bool)) ([]edit, []string, error) {
+// planFile computes one file's new lines with fn, and the edit when they
+// differ. A symlink to nothing is skipped with a report.
+func (p *planner) planFile(rel string, fn func(lines []string, cr string, t Target) ([]string, Target, bool)) ([]edit, []string, error) {
 	uf, err := readUser(p.home, rel)
+	if errors.Is(err, errDangling) {
+		p.report(rel + ": symlink target missing")
+		return nil, nil, nil
+	}
 	if err != nil {
 		return nil, nil, err
 	}
 	d := parse(uf.data)
-	t := p.st.Targets[rel]
-	out, t, backup := fn(d.lines, t)
+	out, t, backup := fn(d.lines, d.cr, p.st.Targets[rel])
 	if !uf.existed && len(out) > 0 {
 		t.Created = true
 	}
-	p.st.Targets[rel] = t
-	if equalLines(out, d.lines) {
+	if slices.Equal(out, d.lines) {
+		p.st.Targets[rel] = t
 		return nil, out, nil
 	}
-	return []edit{{rel: rel, file: uf, data: render(out, d.eol), backup: backup && uf.existed}}, out, nil
+	return []edit{{rel: rel, file: uf, data: render(out), backup: backup && uf.existed, target: t}}, out, nil
 }
 
 func (p *planner) planInclude(sp includeSpec) ([]edit, error) {
 	old := loadLegacy(p.home, sp.legacyIn)
-	edits, final, err := p.planFile(sp.rel, func(lines []string, t Target) ([]string, Target, bool) {
-		out, next, rep, dropped := applyInclude(sp, p.home, lines, t.Include, old, p.decide(sp.rel))
+	edits, final, err := p.planFile(sp.rel, func(lines []string, cr string, t Target) ([]string, Target, bool) {
+		out, next, rep, dropped := applyInclude(sp, p.home, lines, cr, t.Include, old, p.decide(sp.rel))
 		if rep != "" {
 			p.report(rep)
 		}
@@ -125,8 +137,8 @@ func (p *planner) planInclude(sp includeSpec) ([]edit, error) {
 }
 
 func (p *planner) planGit() ([]edit, error) {
-	edits, _, err := p.planFile(".gitconfig", func(lines []string, t Target) ([]string, Target, bool) {
-		out, t := applyGit(lines, t)
+	edits, _, err := p.planFile(".gitconfig", func(lines []string, cr string, t Target) ([]string, Target, bool) {
+		out, t := applyGit(lines, cr, t)
 		return out, t, false
 	})
 	return edits, err
@@ -137,8 +149,8 @@ func (p *planner) planAWS() ([]edit, error) {
 	if err != nil {
 		return nil, nil // no fragment, nothing to add
 	}
-	edits, _, err := p.planFile(".aws/config", func(lines []string, t Target) ([]string, Target, bool) {
-		out, added := applyAWS(lines, parse(frag).lines)
+	edits, _, err := p.planFile(".aws/config", func(lines []string, cr string, t Target) ([]string, Target, bool) {
+		out, added := applyAWS(lines, parse(frag).lines, cr)
 		t.Added = union(t.Added, added)
 		return out, t, false
 	})

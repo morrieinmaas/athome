@@ -2,6 +2,7 @@ package files
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -10,7 +11,7 @@ type awsSection struct {
 	keys [][2]string // key, value
 }
 
-var awsHeader = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*$`)
+var awsHeader = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*(?:[#;].*)?$`)
 
 func awsKey(l string) (key, val string, ok bool) {
 	k, v, found := strings.Cut(l, "=")
@@ -45,18 +46,13 @@ func findSection(secs []awsSection, name string) *awsSection {
 }
 
 func (s *awsSection) has(key string) bool {
-	for _, kv := range s.keys {
-		if kv[0] == key {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(s.keys, func(kv [2]string) bool { return strings.EqualFold(kv[0], key) })
 }
 
 // applyAWS adds what the wanted fragment has and the file lacks: a missing
 // section at the end, a missing key after the last key line of its section.
 // An existing value is never touched. added lists the section/key lines added.
-func applyAWS(lines, wanted []string) (out []string, added []string) {
+func applyAWS(lines, wanted []string, cr string) (out []string, added []string) {
 	have := parseAWS(lines)
 	out = append([]string(nil), lines...)
 	for _, w := range parseAWS(wanted) {
@@ -67,14 +63,14 @@ func applyAWS(lines, wanted []string) (out []string, added []string) {
 				chunk = append(chunk, kv[0]+" = "+kv[1])
 				added = append(added, w.name+"/"+kv[0])
 			}
-			out = appendChunk(out, chunk...)
+			out = appendChunk(out, cr, chunk...)
 			continue
 		}
 		for _, kv := range w.keys {
 			if sec.has(kv[0]) {
 				continue
 			}
-			out = insertKey(out, w.name, kv[0]+" = "+kv[1])
+			out = insertKey(out, w.name, kv[0]+" = "+kv[1]+cr)
 			added = append(added, w.name+"/"+kv[0])
 		}
 	}

@@ -14,22 +14,47 @@ type Run struct {
 	dir  string
 }
 
+const backupName = "20060102T150405Z"
+
+func backupBase(home string) string {
+	return filepath.Join(home, ".local", "state", "athome", "backup")
+}
+
+// candidate is the n-th folder name for a timestamp: name, name-1, name-2, ...
+func candidate(base, name string, n int) string {
+	if n == 0 {
+		return filepath.Join(base, name)
+	}
+	return fmt.Sprintf("%s-%d", filepath.Join(base, name), n)
+}
+
+// ReserveDir is the folder a run's backups go to, without creating it:
+// $ATHOME_BACKUP_DIR when set, else the first free timestamp name. Export it
+// before any script runs; the folder appears with the first backup.
+func ReserveDir(home string, now func() time.Time) string {
+	if dir := os.Getenv(BackupDirEnv); dir != "" {
+		return dir
+	}
+	name := now().UTC().Format(backupName)
+	for n := 0; ; n++ {
+		if _, err := os.Lstat(candidate(backupBase(home), name, n)); err != nil {
+			return candidate(backupBase(home), name, n)
+		}
+	}
+}
+
 // NewRun creates ~/.local/state/athome/backup/<UTC timestamp>[-N], or adopts
 // $ATHOME_BACKUP_DIR when set.
 func NewRun(home string, now func() time.Time) (*Run, error) {
 	if dir := os.Getenv(BackupDirEnv); dir != "" {
 		return &Run{home, dir}, os.MkdirAll(dir, 0o755)
 	}
-	base := filepath.Join(home, ".local", "state", "athome", "backup")
-	if err := os.MkdirAll(base, 0o755); err != nil {
+	if err := os.MkdirAll(backupBase(home), 0o755); err != nil {
 		return nil, err
 	}
-	name := now().UTC().Format("20060102T150405Z")
+	name := now().UTC().Format(backupName)
 	for n := 0; ; n++ {
-		dir := filepath.Join(base, name)
-		if n > 0 {
-			dir = fmt.Sprintf("%s-%d", dir, n)
-		}
+		dir := candidate(backupBase(home), name, n)
 		err := os.Mkdir(dir, 0o755)
 		if err == nil {
 			return &Run{home, dir}, nil
@@ -78,15 +103,17 @@ func (r *Run) Save(path string, data []byte) (string, error) {
 	return dest, os.WriteFile(dest, data, 0o600)
 }
 
-// lazyRun creates the run's folder on the first backup, so a run that moves
+// LazyRun makes the run's folder on the first backup, so a run that moves
 // nothing leaves no empty folder behind.
-type lazyRun struct {
+type LazyRun struct {
 	home string
 	now  func() time.Time
 	run  *Run
 }
 
-func (l *lazyRun) get() (*Run, error) {
+func NewLazyRun(home string, now func() time.Time) *LazyRun { return &LazyRun{home: home, now: now} }
+
+func (l *LazyRun) get() (*Run, error) {
 	if l.run == nil {
 		r, err := NewRun(l.home, l.now)
 		if err != nil {
@@ -97,7 +124,8 @@ func (l *lazyRun) get() (*Run, error) {
 	return l.run, nil
 }
 
-func (l *lazyRun) Backup(path string) (string, error) {
+// Backup moves path into the run's folder.
+func (l *LazyRun) Backup(path string) (string, error) {
 	r, err := l.get()
 	if err != nil {
 		return "", err
@@ -105,7 +133,8 @@ func (l *lazyRun) Backup(path string) (string, error) {
 	return r.Backup(path)
 }
 
-func (l *lazyRun) Save(path string, data []byte) (string, error) {
+// Save puts a copy of data into the folder as path's backup.
+func (l *LazyRun) Save(path string, data []byte) (string, error) {
 	r, err := l.get()
 	if err != nil {
 		return "", err

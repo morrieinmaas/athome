@@ -34,7 +34,7 @@ func withState(home string, now func() time.Time, wait time.Duration, source str
 	if err != nil {
 		return err
 	}
-	lr := &lazyRun{home: home, now: now}
+	lr := NewLazyRun(home, now)
 	s := &session{home: home, st: st, backup: lr.Backup, save: lr.Save}
 	if corrupt {
 		if _, err := s.backup(statePath(home)); err != nil {

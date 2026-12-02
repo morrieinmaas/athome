@@ -3,6 +3,7 @@ package steps
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -28,20 +29,18 @@ func FilesSync() Step {
 	return Step{Name: "files-sync", Check: syncCheck, Apply: syncApply}
 }
 
-// ensureBackup creates the run's backup folder once and exports it, so the
-// shell helper and the chezmoi scripts use the same one.
-func ensureBackup(env *Env) error {
+// reserveBackup exports the run's backup folder once, so Go, the shell helper
+// and the chezmoi scripts all use the same one. The folder itself is made by the
+// first thing that moves into it.
+func reserveBackup(env *Env) error {
 	if os.Getenv(files.BackupDirEnv) != "" {
 		return nil
 	}
-	r, err := files.NewRun(env.Home, time.Now)
-	if err != nil {
-		return err
-	}
-	return os.Setenv(files.BackupDirEnv, r.Dir())
+	return os.Setenv(files.BackupDirEnv, files.ReserveDir(env.Home, time.Now))
 }
 
 func filesEnv(ctx context.Context, env *Env) files.Env {
+	reserveBackup(env)
 	o, _ := updateOpts(ctx)
 	return files.Env{Home: env.Home, Interactive: env.Ask != nil, Yes: o.Yes, Stdin: os.Stdin, Stdout: os.Stdout}
 }
@@ -57,15 +56,20 @@ func asking(env *Env, fn func() error) error {
 }
 
 func migrateCheck(ctx context.Context, env *Env) (bool, error) {
-	pending, err := files.MigratePending(filesEnv(ctx, env), migrateInput(ctx, env))
+	in, err := migrateInput(ctx, env)
+	if err != nil {
+		return false, err
+	}
+	pending, err := files.MigratePending(filesEnv(ctx, env), in)
 	return !pending, err
 }
 
 func migrateApply(ctx context.Context, env *Env) error {
-	if err := ensureBackup(env); err != nil {
+	in, err := migrateInput(ctx, env)
+	if err != nil {
 		return err
 	}
-	return files.Migrate(filesEnv(ctx, env), migrateInput(ctx, env))
+	return files.Migrate(filesEnv(ctx, env), in)
 }
 
 func syncCheck(ctx context.Context, env *Env) (bool, error) {
@@ -74,38 +78,56 @@ func syncCheck(ctx context.Context, env *Env) (bool, error) {
 }
 
 func syncApply(ctx context.Context, env *Env) error {
-	if err := ensureBackup(env); err != nil {
-		return err
-	}
 	return asking(env, func() error { return files.Sync(ctx, filesEnv(ctx, env)) })
 }
 
+// chezmoiOut runs chezmoi against the source this run applies. The source is
+// passed because a first init has not pinned one in chezmoi's config yet.
+func chezmoiOut(ctx context.Context, env *Env, args ...string) (string, error) {
+	args = append(args, "--source="+sourceDir(env))
+	res, err := env.Run.Run(ctx, run.Cmd{Name: "chezmoi", Args: args})
+	if err != nil {
+		return "", err
+	}
+	if res.Code != 0 {
+		return "", fmt.Errorf("chezmoi %s exited %d: %s", args[0], res.Code, strings.TrimSpace(res.Stderr))
+	}
+	return res.Stdout, nil
+}
+
 // migrateInput asks chezmoi what it last wrote and what differs now. A failing
-// chezmoi gives no records, so nothing is taken for athome's own.
-func migrateInput(ctx context.Context, env *Env) files.MigrateInput {
+// chezmoi is an error: without its records nothing could be told from the user's.
+func migrateInput(ctx context.Context, env *Env) (files.MigrateInput, error) {
 	in := files.MigrateInput{LastRender: map[string]string{}, CreateOnce: createOnce(sourceDir(env))}
-	if res, err := env.Run.Run(ctx, run.Cmd{Name: "chezmoi", Args: []string{"state", "dump", "--format=json"}}); err == nil && res.Code == 0 {
-		var dump struct {
-			EntryState map[string]struct {
-				Hash string `json:"contentsSHA256"`
-			} `json:"entryState"`
-		}
-		if json.Unmarshal([]byte(res.Stdout), &dump) == nil {
-			for abs, e := range dump.EntryState {
-				if rel, err := filepath.Rel(env.Home, abs); err == nil && e.Hash != "" {
-					in.LastRender[rel] = e.Hash
-				}
-			}
+	dump, err := chezmoiOut(ctx, env, "state", "dump", "--format=json")
+	if err != nil {
+		return in, err
+	}
+	var state struct {
+		EntryState map[string]struct {
+			Hash string `json:"contentsSHA256"`
+		} `json:"entryState"`
+	}
+	if strings.TrimSpace(dump) != "" {
+		if err := json.Unmarshal([]byte(dump), &state); err != nil {
+			return in, fmt.Errorf("chezmoi state dump: %w", err)
 		}
 	}
-	if res, err := env.Run.Run(ctx, run.Cmd{Name: "chezmoi", Args: []string{"status", "--exclude=scripts"}}); err == nil && res.Code == 0 {
-		for _, l := range strings.Split(res.Stdout, "\n") {
-			if len(l) > 3 {
-				in.Status = append(in.Status, files.StatusLine{XY: l[:2], Path: l[3:]})
-			}
+	for abs, e := range state.EntryState {
+		if rel, err := filepath.Rel(env.Home, abs); err == nil && e.Hash != "" {
+			in.LastRender[rel] = e.Hash
 		}
 	}
-	return in
+	status, err := chezmoiOut(ctx, env, "status", "--exclude=scripts")
+	if err != nil {
+		return in, err
+	}
+	for _, l := range strings.Split(status, "\n") {
+		if len(l) > 3 {
+			in.Status = append(in.Status, files.StatusLine{XY: l[:2], Path: l[3:]})
+		}
+	}
+	return in, nil
 }
 
 var sourceAttrs = []string{"create_", "modify_", "remove_", "private_", "readonly_", "empty_", "executable_", "exact_", "symlink_", "literal_"}

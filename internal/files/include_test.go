@@ -117,7 +117,8 @@ func TestIncludeSpellings(t *testing.T) {
 	for _, in := range same {
 		f.write(".zshrc", in)
 		f.sync()
-		f.assertFile(".zshrc", in)
+		// Recognised, not duplicated; the unguarded line gets a [[ -f ]] guard.
+		f.assertFile(".zshrc", includeLine[".zshrc"]+"\n")
 	}
 	// A fresh home: the spellings above left the include state at legacy.
 	g := newFx(t)

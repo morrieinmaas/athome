@@ -50,11 +50,11 @@ func (fx *fixture) lastRender(rel map[string]string) {
 	if err != nil {
 		fx.T.Fatal(err)
 	}
-	fx.Fake.On("chezmoi", "state", "dump", "--format=json").Return(run.Result{Stdout: string(js)})
+	fx.Fake.On("chezmoi", "state", "dump", "--format=json", "--source="+filepath.Join(fx.Repo, "home")).Return(run.Result{Stdout: string(js)})
 }
 
 func (fx *fixture) chezmoiStatus(out string) {
-	fx.Fake.On("chezmoi", "status", "--exclude=scripts").Return(run.Result{Stdout: out})
+	fx.Fake.On("chezmoi", "status", "--exclude=scripts", "--source="+filepath.Join(fx.Repo, "home")).Return(run.Result{Stdout: out})
 }
 
 func (fx *fixture) put(rel, content string) { writeFile(fx.T, fx.Path(rel), content, 0o644) }
@@ -298,8 +298,8 @@ func TestSetupExportsBackupDir(t *testing.T) {
 	if dir == "" || !strings.HasPrefix(dir, fx.Path(".local", "state", "athome", "backup")+string(filepath.Separator)) {
 		t.Fatalf("%s = %q, want a folder under ~/.local/state/athome/backup", files.BackupDirEnv, dir)
 	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		t.Errorf("backup folder %q was not created: %v", dir, err)
+	if _, err := os.Stat(dir); err == nil {
+		t.Errorf("backup folder %q was made before anything moved", dir)
 	}
 }
 
@@ -316,5 +316,28 @@ func TestFilesStepsSkip(t *testing.T) {
 	}
 	if len(rep.Applied) != 0 || !reflect.DeepEqual(rep.Skipped, []string{"files-migrate", "files-sync"}) {
 		t.Errorf("report = %+v, want both skipped", rep)
+	}
+}
+
+func TestMigrateFailsWhenChezmoiStatusFails(t *testing.T) {
+	fx, _ := filesFx(t)
+	fx.lastRender(map[string]string{})
+	fx.Fake.On("chezmoi", "status", "--exclude=scripts", "--source="+filepath.Join(fx.Repo, "home")).Return(run.Result{Code: 1, Stderr: "boom"})
+	s := stepNamed(t, steps.All(), "files-migrate")
+	if err := s.Apply(context.Background(), fx.Env); err == nil || !strings.Contains(err.Error(), "status") {
+		t.Errorf("err = %v, want the failing chezmoi status", err)
+	}
+}
+
+func TestMigrateNvimIgnoresFilesChezmoiNeverWrote(t *testing.T) {
+	fx, _ := filesFx(t)
+	fx.put(".config/nvim/init.lua", "-- init\n")
+	fx.put(".config/nvim/.DS_Store", "junk")
+	fx.put(".config/nvim/nvim-pack-lock.json", "{}")
+	fx.lastRender(map[string]string{".config/nvim/init.lua": "-- init\n"})
+	fx.chezmoiStatus("")
+	fx.apply("files-migrate")
+	if _, err := os.Stat(fx.Path(".config/nvim/.athome")); err != nil {
+		t.Errorf("an extra file made the tree foreign: %v", err)
 	}
 }

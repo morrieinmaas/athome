@@ -9,6 +9,11 @@
 # macOS, AUR `zen-browser-bin` on Linux); this script only configures it.
 set -euo pipefail
 
+{{ include ".chezmoitemplates/backup.sh" }}
+
+# An existing policies.json is copied to the backup folder before the write; no copy, no write.
+backup_policies() { athome_backup_copy "$dist/policies.json"; }
+
 # Headless CI/e2e (ATHOME_CI=1): systemd, GUI and hardware are absent —
 # skip cleanly so the e2e exercises the rest of the bootstrap. See test/e2e/.
 if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping headless setup ($(basename "$0"))"; exit 0; fi
@@ -49,18 +54,11 @@ if [[ ! -d "$app" ]]; then
   exit 0
 fi
 dist="$app/Contents/Resources/distribution"
-# An existing policies.json is copied to the backup folder once, before the first write.
-backup_policies() {
-  [ -f "$dist/policies.json" ] || return 0
-  local to="${ATHOME_BACKUP_DIR:-$HOME/.local/state/athome/backup/system}/zen"
-  mkdir -p "$to" && cp -p "$dist/policies.json" "$to/policies.json" 2>/dev/null || true
-}
 # Best-effort: macOS protects/signs app bundles, so writing inside
 # /Applications/Zen.app can fail with EPERM ("Operation not permitted"). Under
 # `set -e` that would abort the whole apply — but this extension policy is a
 # nicety, not load-bearing, so warn and carry on instead of failing bootstrap.
-backup_policies
-if mkdir -p "$dist" 2>/dev/null && printf '%s\n' "$POLICIES" > "$dist/policies.json" 2>/dev/null; then
+if backup_policies && mkdir -p "$dist" 2>/dev/null && printf '%s\n' "$POLICIES" > "$dist/policies.json" 2>/dev/null; then
   echo "==> wrote Zen extension policy → $dist/policies.json (installed on next launch)"
 else
   echo "   ! couldn't write Zen policy into /Applications/Zen.app (macOS bundle protection) — skipping (optional)."
@@ -89,13 +87,7 @@ if [[ -z "$zen_bin" ]]; then
   exit 0
 fi
 dist="$(dirname "$(readlink -f "$zen_bin")")/distribution"
-# An existing policies.json is copied to the backup folder once, before the first write.
-backup_policies() {
-  [ -f "$dist/policies.json" ] || return 0
-  local to="${ATHOME_BACKUP_DIR:-$HOME/.local/state/athome/backup/system}/zen"
-  mkdir -p "$to" && cp -p "$dist/policies.json" "$to/policies.json" 2>/dev/null || true
-}
-backup_policies
+backup_policies || { echo "!! could not back up $dist/policies.json; not replacing it" >&2; exit 1; }
 sudo mkdir -p "$dist"
 printf '%s\n' "$POLICIES" | sudo tee "$dist/policies.json" >/dev/null
 echo "==> wrote Zen extension policy → $dist/policies.json (installed on next launch)"

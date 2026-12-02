@@ -33,7 +33,7 @@ func (f *fx) syncSSHFor(machine, in string) string {
 func TestLegacyHookAnywhere(t *testing.T) {
 	f := newFx(t)
 	got := f.syncZsh("export A=1\nsource ~/.zsh/athome.zsh\neval \"$(x)\"\nsource ~/.zsh/athome.zsh\n")
-	if want := "export A=1\nsource ~/.zsh/athome.zsh\neval \"$(x)\"\n"; got != want {
+	if want := "export A=1\n" + includeLine[".zshrc"] + "\neval \"$(x)\"\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if inc := f.state().Targets[".zshrc"].Include; inc != "legacy" {
@@ -57,8 +57,8 @@ func TestLegacyNamesOnly(t *testing.T) {
 	}
 	g := newFx(t)
 	in := alias + "source ~/.zsh/athome.zsh\n"
-	if got := g.syncZsh(in); got != in {
-		t.Errorf("alias plus hook: got %q, want it unchanged", got)
+	if got, want := g.syncZsh(in), alias+includeLine[".zshrc"]+"\n"; got != want {
+		t.Errorf("alias plus hook: got %q, want %q", got, want)
 	}
 }
 

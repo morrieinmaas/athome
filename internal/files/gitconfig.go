@@ -23,7 +23,7 @@ func userSection(lines []string) int {
 // per-directory identity, unless one already sits after [user]. A missing
 // [user] is added first, so a later `git config --global user.email` lands
 // above the blocks and the identities still win inside their trees.
-func applyGit(lines []string, t Target) ([]string, Target) {
+func applyGit(lines []string, cr string, t Target) ([]string, Target) {
 	user := userSection(lines)
 	if t.IncludeIf == nil {
 		t.IncludeIf = map[string]string{}
@@ -51,11 +51,11 @@ func applyGit(lines []string, t Target) ([]string, Target) {
 	}
 	out := append([]string(nil), lines...)
 	if user < 0 {
-		out = appendChunk(out, "[user]")
+		out = appendChunk(out, cr, "[user]")
 		t.UserAdded = true
 	}
 	for _, scope := range todo {
-		out = appendChunk(out, marker, includeIfHeader(scope), "\tpath = ~/.gitconfig-"+scope)
+		out = appendChunk(out, cr, marker, includeIfHeader(scope), "\tpath = ~/.gitconfig-"+scope)
 		t.IncludeIf[scope] = "added"
 	}
 	return out, t

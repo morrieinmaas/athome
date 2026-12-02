@@ -140,3 +140,26 @@ nvim_ignored() {
   [ "$(cat "${dirs[0]}/.config/y")" = "y" ]
   [ ! -e "$H/.config/x" ]
 }
+
+@test "athome_backup: nothing to move makes no folder" {
+  run env HOME="$H" PATH=/usr/bin:/bin sh -c '. "$1"; athome_backup "$HOME/.config/none"' sh "$ROOT/home/.chezmoitemplates/backup.sh"
+  succeeded
+  [ ! -e "$H/.local/state/athome/backup" ]
+}
+
+@test "athome_backup_copy: keeps the file, never overwrites an earlier backup" {
+  mkdir -p "$H/etc"
+  printf 'one\n' >"$H/etc/conf"
+  run env HOME="$H" PATH=/usr/bin:/bin ATHOME_BACKUP_DIR="$TMP/b" sh -c \
+    '. "$1"; athome_backup_copy "$HOME/etc/conf"; printf "two\n" >"$HOME/etc/conf"; athome_backup_copy "$HOME/etc/conf"' sh "$ROOT/home/.chezmoitemplates/backup.sh"
+  succeeded
+  [ "$(cat "$H/etc/conf")" = "two" ]
+  [ "$(cat "$TMP/b/etc/conf")" = "one" ]
+  [ "$(cat "$TMP/b/etc/conf.1")" = "two" ]
+}
+
+@test "athome_backup_copy: a failed copy returns non-zero" {
+  printf 'x\n' >"$H/f"
+  run env HOME="$H" PATH=/usr/bin:/bin ATHOME_BACKUP_DIR=/dev/null/b sh -c '. "$1"; athome_backup_copy "$HOME/f"' sh "$ROOT/home/.chezmoitemplates/backup.sh"
+  [ "$status" -ne 0 ]
+}

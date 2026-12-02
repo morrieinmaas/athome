@@ -43,3 +43,22 @@ func TestStatusFiles(t *testing.T) {
 		t.Errorf("FilesLines =\n%q\nwant\n%q", got, want)
 	}
 }
+
+func TestStatusNewestFolderIsByTimestampThenSuffix(t *testing.T) {
+	home := t.TempDir()
+	put := func(rel string) {
+		p := filepath.Join(home, ".local/state/athome/backup", rel)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o644)
+	}
+	put("20261202T120000Z/.config/a")
+	put("20261202T120000Z-2/.config/b")
+	put("20261202T120000Z-10/.config/c")
+	put("20261201T000000Z-99/.config/d")
+	put("system/etc/greetd/config.toml")
+	got := status.FilesLines(home)
+	want := []string{"backed up your edit: .config/c"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("FilesLines = %q, want %q", got, want)
+	}
+}

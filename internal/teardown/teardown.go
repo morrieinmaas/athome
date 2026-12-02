@@ -73,19 +73,8 @@ type item struct {
 type plan struct {
 	items []item
 	env   Env
-	run   *files.Run // the backup folder, created by the first move
-}
-
-// backup moves path into this run's backup folder.
-func (p *plan) backup(path string) (string, error) {
-	if p.run == nil {
-		r, err := files.NewRun(p.env.Home, time.Now)
-		if err != nil {
-			return "", err
-		}
-		p.run = r
-	}
-	return p.run.Backup(path)
+	// backup moves a path into the run's folder, made by the first move.
+	backup func(path string) (string, error)
 }
 
 // moveToBackup plans a move of config targets under $HOME into the backup folder.
@@ -269,7 +258,7 @@ func (p *plan) execute(ctx context.Context, env Env, c colors) error {
 }
 
 func build(ctx context.Context, env Env, tier string) *plan {
-	p := &plan{env: env}
+	p := &plan{env: env, backup: files.NewLazyRun(env.Home, time.Now).Backup}
 	p.state()
 	if tier == "state" {
 		return p

@@ -105,7 +105,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Follow-up: A2, `2026-12-02-key-m
 - Exception: when a legacy old body is dropped, the pair takes the old body's place.
 - A missing user file is created holding only the pair, and gets `created: true`.
 - An unquoted `~`, `$HOME` and the absolute path count as the same include; a quoted `"~/..."` does not, since the shell does not expand it.
-- Legacy unmarked lines count as athome's (`legacy`), stay as they are, and are never duplicated:
+- Legacy unmarked lines count as athome's (`legacy`), stay where they are, and are never duplicated; an unguarded zsh hook gets the `[[ -f ]]` guard, so teardown can remove the line and the fragment safely:
   - the zsh hook above, or `source ~/.zsh/athome.zsh`, anywhere in the file;
   - `Include athome/*.conf` in any case, above every `Host`/`Match`;
   - unmarked `[includeIf "gitdir:~/<scope>/"]` blocks with `path = ~/.gitconfig-<scope>` after the `[user]` section.

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -14,7 +15,7 @@ const (
 	stopgap   = "# athome: pre-bootstrap stopgap"
 )
 
-var githubHost = regexp.MustCompile(`^Host[ \t]+github\.com[ \t]*$`)
+var githubHost = regexp.MustCompile(`^Host[ \t]+github\.com\s*$`)
 
 // loadLegacy reads the old bodies chezmoi renders to
 // ~/.config/athome/files/legacy/<kind>/v<N>.
@@ -49,7 +50,7 @@ func dropLCS(lines []string, lo, hi int, old [][]string, drop []bool) {
 		for i := r; i >= 1; i-- {
 			for j := m; j >= 1; j-- {
 				switch {
-				case lines[lo+i-1] == ver[j-1]:
+				case bare(lines[lo+i-1]) == ver[j-1]:
 					L[i][j] = L[i+1][j+1] + 1
 				case L[i+1][j] >= L[i][j+1]:
 					L[i][j] = L[i+1][j]
@@ -64,7 +65,7 @@ func dropLCS(lines []string, lo, hi int, old [][]string, drop []bool) {
 		best, pick = L[1][1], pick[:0]
 		for i, j := 1, 1; i <= r && j <= m; {
 			switch {
-			case lines[lo+i-1] == ver[j-1]:
+			case bare(lines[lo+i-1]) == ver[j-1]:
 				pick = append(pick, lo+i-1)
 				i++
 				j++
@@ -100,58 +101,78 @@ func legacyZsh(lines []string, old [][]string, drop []bool) (anchor int, dropped
 		anchor = hs
 	}
 	for i, l := range lines {
-		if strings.HasSuffix(l, stopgap) {
+		if strings.HasSuffix(bare(l), stopgap) {
 			drop[i] = true
 		}
 	}
-	return anchor, anyTrue(drop)
+	return anchor, slices.Contains(drop, true)
 }
 
 // legacySSH drops the old whole-file ~/.ssh/config body and the github.com
-// seed blocks. A Host block the user added keeps all its options, and an option
-// the user added under an old athome Host keeps that Host line.
+// seed blocks. anchor is where the old body started, -1 for none.
 func legacySSH(lines []string, old [][]string, drop []bool) (anchor int, dropped bool) {
 	anchor = -1
-	if hs := indexPrefix(lines, 0, sshHeader); hs >= 0 {
-		he := -1
-		for i := hs + 1; i < len(lines); i++ {
-			if githubHost.MatchString(lines[i]) {
-				he = i
-				break
+	if hs, he := oldSSHBody(lines); hs >= 0 {
+		dropLCS(lines, hs, he, old, drop)
+		keepUserHosts(lines, drop, hs, he)
+		keepHostsWithUserOptions(lines, drop, hs, he)
+		anchor = hs
+	}
+	dropSSHSeeds(lines, drop)
+	return anchor, slices.Contains(drop, true)
+}
+
+// oldSSHBody is the line range of the old athome body: the header through the
+// end of its github.com block. hs is -1 when there is none.
+func oldSSHBody(lines []string) (hs, he int) {
+	if hs = indexPrefix(lines, 0, sshHeader); hs < 0 {
+		return -1, 0
+	}
+	for i := hs + 1; i < len(lines); i++ {
+		if githubHost.MatchString(lines[i]) {
+			for he = i; he+1 < len(lines) && indented.MatchString(lines[he+1]); he++ {
 			}
-		}
-		if he >= 0 {
-			for he+1 < len(lines) && indented.MatchString(lines[he+1]) {
-				he++
-			}
-			dropLCS(lines, hs, he, old, drop)
-			host := -1
-			for i := hs; i <= he; i++ {
-				if isBlock(lines[i]) {
-					host = -1
-					if !drop[i] {
-						host = i
-					}
-				} else if host >= 0 && indented.MatchString(lines[i]) {
-					drop[i] = false
-				}
-			}
-			host = -1
-			for i := hs; i <= he; i++ {
-				if isBlock(lines[i]) {
-					host = i
-				} else if !drop[i] && host >= 0 && indented.MatchString(lines[i]) {
-					drop[host] = false
-				}
-			}
-			anchor = hs
+			return hs, he
 		}
 	}
+	return -1, 0
+}
+
+// keepUserHosts: a Host block the user added keeps every option.
+func keepUserHosts(lines []string, drop []bool, hs, he int) {
+	host := -1
+	for i := hs; i <= he; i++ {
+		if isBlock(lines[i]) {
+			host = -1
+			if !drop[i] {
+				host = i
+			}
+		} else if host >= 0 && indented.MatchString(lines[i]) {
+			drop[i] = false
+		}
+	}
+}
+
+// keepHostsWithUserOptions: an option the user added under an old athome Host
+// keeps that Host line.
+func keepHostsWithUserOptions(lines []string, drop []bool, hs, he int) {
+	host := -1
+	for i := hs; i <= he; i++ {
+		if isBlock(lines[i]) {
+			host = i
+		} else if !drop[i] && host >= 0 && indented.MatchString(lines[i]) {
+			drop[host] = false
+		}
+	}
+}
+
+// dropSSHSeeds drops the github.com blocks bootstrap and run_before_00 appended.
+func dropSSHSeeds(lines []string, drop []bool) {
 	for i := range lines {
 		if drop[i] || !isSeed(lines[i]) || i+1 >= len(lines) || !githubHost.MatchString(lines[i+1]) {
 			continue
 		}
-		if i > 0 && lines[i-1] == "" && !drop[i-1] {
+		if i > 0 && blank(lines[i-1]) && !drop[i-1] {
 			drop[i-1] = true
 		}
 		drop[i], drop[i+1] = true, true
@@ -159,7 +180,6 @@ func legacySSH(lines []string, old [][]string, drop []bool) (anchor int, dropped
 			drop[j] = true
 		}
 	}
-	return anchor, anyTrue(drop)
 }
 
 func isSeed(l string) bool {
@@ -173,13 +193,4 @@ func indexPrefix(lines []string, from int, prefix string) int {
 		}
 	}
 	return -1
-}
-
-func anyTrue(b []bool) bool {
-	for _, x := range b {
-		if x {
-			return true
-		}
-	}
-	return false
 }

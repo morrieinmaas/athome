@@ -9,6 +9,8 @@
 # run_onchange_02 (noctalia-shell from AUR, plus deps).
 set -euo pipefail
 
+{{ include ".chezmoitemplates/backup.sh" }}
+
 # Headless CI/e2e (ATHOME_CI=1): systemd, GUI and hardware are absent —
 # skip cleanly so the e2e exercises the rest of the bootstrap. See test/e2e/.
 if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping headless setup ($(basename "$0"))"; exit 0; fi
@@ -110,11 +112,9 @@ fi
 # /etc/greetd/config.toml is sudo-only, hence this step
 src="$HOME/.config/greetd/config.toml"
 if [[ -f "$src" ]]; then
-  # An existing /etc/greetd/config.toml is copied to the backup folder before the first write.
-  if [[ -f /etc/greetd/config.toml ]]; then
-    to="${ATHOME_BACKUP_DIR:-$HOME/.local/state/athome/backup/system}/etc/greetd"
-    mkdir -p "$to" && cp -p /etc/greetd/config.toml "$to/config.toml" 2>/dev/null || true
-  fi
+  # An existing /etc/greetd/config.toml is copied to the backup folder first; no
+  # copy, no write.
+  athome_backup_copy /etc/greetd/config.toml || { echo "!! could not back up /etc/greetd/config.toml; not replacing it" >&2; exit 1; }
   sudo install -D -m 0644 "$src" /etc/greetd/config.toml
 fi
 

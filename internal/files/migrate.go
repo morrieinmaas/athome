@@ -3,9 +3,11 @@ package files
 import (
 	"crypto/sha256"
 	"fmt"
+	"github.com/morrieinmaas/athome/internal/atomicfile"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -59,7 +61,7 @@ func MigratePending(env Env, in MigrateInput) (bool, error) {
 	if err := m.run(); err != nil {
 		return false, err
 	}
-	return m.did || !equalLines(s.reports, st.Sources[sourceMigrate]), nil
+	return m.did || !slices.Equal(s.reports, st.Sources[sourceMigrate]), nil
 }
 
 type migrator struct {
@@ -104,7 +106,7 @@ func (m *migrator) move(rel string) error {
 
 func (m *migrator) stubs() error {
 	for _, sp := range includeSpecs {
-		if !contains(stubTargets, sp.rel) {
+		if !slices.Contains(stubTargets, sp.rel) {
 			continue
 		}
 		ok, err := m.untouched(sp.rel)
@@ -118,7 +120,7 @@ func (m *migrator) stubs() error {
 			return err
 		}
 		if !m.dry {
-			if err := writeAtomic(m.abs(sp.rel), []byte(render(sp.pair(), "\n")), 0o644); err != nil {
+			if err := atomicfile.Write(m.abs(sp.rel), []byte(render(sp.pair(""))), 0o644, 0o755); err != nil {
 				return err
 			}
 		}
@@ -148,41 +150,44 @@ func (m *migrator) dropIns() error {
 	return nil
 }
 
-// nvim marks the tree as athome's when every file in it is as chezmoi wrote it.
+// nvim marks the tree as athome's when every file in it that chezmoi wrote is as
+// it wrote it (and there is at least one). Files chezmoi never wrote, such as a
+// plugin lock update or .DS_Store, do not make the tree foreign. A tree that is
+// a symlink or cannot be read is the user's own.
 func (m *migrator) nvim() error {
 	root := m.abs(nvimDir)
-	if _, err := os.Stat(root); err != nil {
+	fi, err := os.Lstat(root)
+	if err != nil || m.marked() {
 		return nil
 	}
-	if _, err := os.Lstat(m.abs(nvimMarker)); err == nil {
-		return nil
+	if fi.IsDir() && m.treeIsAthomes(root) {
+		m.did = true
+		if m.dry {
+			return nil
+		}
+		return atomicfile.Write(m.abs(nvimMarker), nil, 0o644, 0o755)
 	}
-	n, mine := 0, true
+	m.report(reportNvim)
+	return nil
+}
+
+func (m *migrator) treeIsAthomes(root string) bool {
+	recorded, mine := 0, true
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 		rel, _ := filepath.Rel(m.home, p)
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
+		want, ok := m.in.LastRender[rel]
+		if !ok {
+			return nil
 		}
-		n++
-		mine = mine && m.in.LastRender[rel] == sum(b)
-		return nil
-	})
-	if err != nil {
+		b, err := os.ReadFile(p)
+		recorded++
+		mine = mine && err == nil && sum(b) == want
 		return err
-	}
-	if n == 0 || !mine {
-		m.report(reportNvim)
-		return nil
-	}
-	m.did = true
-	if m.dry {
-		return nil
-	}
-	return writeAtomic(m.abs(nvimMarker), nil, 0o644)
+	})
+	return err == nil && recorded > 0 && mine
 }
 
 // safetyNet moves a user edit to an athome-owned file before apply overwrites
@@ -193,7 +198,7 @@ func (m *migrator) safetyNet() error {
 	for _, l := range m.in.Status {
 		_, written := m.in.LastRender[l.Path]
 		edited := l.XY == "MM" || l.XY == " M" && !written
-		if !edited || m.in.CreateOnce[l.Path] || contains(handled, l.Path) || strings.HasPrefix(l.Path, nvimDir+"/") && !m.marked() {
+		if !edited || m.in.CreateOnce[l.Path] || slices.Contains(handled, l.Path) || strings.HasPrefix(l.Path, nvimDir+"/") && !m.marked() {
 			continue
 		}
 		if fi, err := os.Lstat(m.abs(l.Path)); err != nil || fi.IsDir() {
@@ -209,13 +214,4 @@ func (m *migrator) safetyNet() error {
 func (m *migrator) marked() bool {
 	_, err := os.Lstat(m.abs(nvimMarker))
 	return err == nil
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

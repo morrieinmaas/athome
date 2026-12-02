@@ -217,3 +217,28 @@ func snapshot(t *testing.T, home string) map[string]bool {
 	}
 	return out
 }
+
+func TestTeardownLegacyHook(t *testing.T) {
+	r := newRig(t)
+	r.isolate(t)
+	r.put(t, ".zshrc", "source ~/.zsh/athome.zsh\nx=1\n")
+	r.sync(t)
+	if got := r.get(t, ".zshrc"); got != hook+"\nx=1\n" {
+		t.Fatalf("sync left %q, want the hook guarded", got)
+	}
+	r.teardown(t)
+	if got := r.get(t, ".zshrc"); got != "x=1\n" {
+		t.Errorf(".zshrc = %q, want the legacy hook line gone", got)
+	}
+}
+
+func TestTeardownKeepsGitHeaderWithOtherKeys(t *testing.T) {
+	r := newRig(t)
+	r.isolate(t)
+	r.put(t, ".gitconfig", "[user]\n\tname = a\n\n# athome\n[includeIf \"gitdir:~/work/\"]\n\tpath = ~/.gitconfig-work\n\tmine = 1\n")
+	r.teardown(t)
+	want := "[user]\n\tname = a\n\n[includeIf \"gitdir:~/work/\"]\n\tmine = 1\n"
+	if got := r.get(t, ".gitconfig"); got != want {
+		t.Errorf(".gitconfig = %q, want %q", got, want)
+	}
+}

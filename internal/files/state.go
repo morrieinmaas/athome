@@ -3,6 +3,7 @@ package files
 import (
 	"encoding/json"
 	"errors"
+	"github.com/morrieinmaas/athome/internal/atomicfile"
 	"os"
 	"path/filepath"
 )
@@ -68,7 +69,7 @@ func saveState(home string, st State) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(statePath(home), append(b, '\n'), 0o644)
+	return atomicfile.Write(statePath(home), append(b, '\n'), 0o644, 0o755)
 }
 
 // setReports replaces the reports one step wrote and rebuilds the flat list.

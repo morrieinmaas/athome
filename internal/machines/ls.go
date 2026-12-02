@@ -16,11 +16,7 @@ func List(home string, w io.Writer) error {
 		return err
 	}
 	for _, m := range ms {
-		at := m.User + "@" + m.Target
-		if m.Port != 0 && m.Port != 22 {
-			at += fmt.Sprintf(":%d", m.Port)
-		}
-		if _, err := fmt.Fprintf(w, "%-16s %-20s %-28s %s\n", m.Name, m.Scope, at, fmt.Sprintf("%d repos", len(m.Repos))); err != nil {
+		if _, err := fmt.Fprintf(w, "%-16s %-20s %-28s %s\n", m.Name, m.Scope, m.Address(), fmt.Sprintf("%d repos", len(m.Repos))); err != nil {
 			return err
 		}
 	}

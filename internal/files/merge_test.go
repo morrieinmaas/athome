@@ -542,3 +542,45 @@ func TestTeardownSkipsTargetsWithoutRecords(t *testing.T) {
 		t.Errorf("reports = %q, want none", f.state().Reports)
 	}
 }
+
+// A list/scalar flip is a delete and an add; when the add is refused the file
+// and the record stay as they were.
+func TestYAMLFlipRefusedLeavesTheFileAlone(t *testing.T) {
+	cases := []struct{ name, in, desired, keys string }{
+		{"map left empty", "git:\n  paging:\n    - x\n", "git:\n  paging: y\n", `{"/git/paging":["x"]}`},
+		{"last line is flow", "z: 1\nn:\n  y: [1]\n  l: x\n", "n:\n  l:\n    - a\n", `{"/n/l":"x"}`},
+		{"block scalar ends the file", "a: |\n  x\nb: 1", "b:\n  - q\n", `{"/b":1}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFx(t)
+			f.wantMerge(ghCfg, ghFr, c.in, c.desired, c.keys, c.in)
+			f.wantReport("kept your value: ")
+			for _, v := range f.keys(ghCfg) {
+				if s, ok := v.(string); ok && s == "y" {
+					t.Error("a value that was never written is recorded")
+				}
+			}
+		})
+	}
+}
+
+func TestTOMLTableDefinedElsewhereClashesForThatKeyOnly(t *testing.T) {
+	f := newFx(t)
+	f.wantMerge(starship, starshipFr, "a.x = 1\n", "ok = 1\n[a]\ny = 2\n", "", "a.x = 1\nok = 1\n")
+	f.wantReport("kept your value: /a/y")
+
+	g := newFx(t)
+	g.wantMerge(starship, starshipFr, "a = {x = 1}\n", "ok = 1\n[a]\ny = 2\n", "", "a = {x = 1}\nok = 1\n")
+}
+
+func TestJSONCDroppedMemberKeepsTheNewlineAfterAComment(t *testing.T) {
+	f := newFx(t)
+	f.wantMerge(zedSet, zedSetFr, "{\n  \"a\": 1,\n  // note\n  \"b\": 2,\n  \"c\": 3\n}\n", "{\"a\": 1}\n", `{"/a":1,"/b":2}`, "{\n  \"a\": 1,\n  // note\n  \"c\": 3\n}\n")
+}
+
+func TestYAMLBlockScalarCommentWithAPlus(t *testing.T) {
+	f := newFx(t)
+	in := "a: | # c++\n  x\n"
+	f.wantMerge(ghCfg, ghFr, in, "b: 2\n", "", in+"b: 2\n")
+}

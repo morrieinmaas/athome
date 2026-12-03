@@ -158,6 +158,16 @@ func commentsOf(e hujson.Extra) string {
 	return strings.TrimRight(string(e), " \t\r\n")
 }
 
+// joinExtra puts kept comments before what follows them; a line comment must
+// still end in a newline, or it would swallow what comes next.
+func joinExtra(keep, next string) hujson.Extra {
+	last := keep[strings.LastIndex(keep, "\n")+1:]
+	if strings.Contains(last, "//") && !strings.HasPrefix(strings.TrimLeft(next, " \t"), "\n") && !strings.HasPrefix(strings.TrimLeft(next, " \t"), "\r") {
+		keep += "\n"
+	}
+	return hujson.Extra(keep + next)
+}
+
 func (jsoncC) del(data []byte, ptr string) ([]byte, error) {
 	d, err := parseJSONC(data)
 	if err != nil {
@@ -172,16 +182,19 @@ func (jsoncC) del(data []byte, ptr string) ([]byte, error) {
 	switch {
 	case i < len(o.Members)-1:
 		next := &o.Members[i+1].Name
-		next.BeforeExtra = hujson.Extra(keep + string(next.BeforeExtra))
-	case i > 0:
+		next.BeforeExtra = joinExtra(keep, string(next.BeforeExtra))
+	case i > 0 && trailing: // the member before it takes over the trailing comma
 		prev := &o.Members[i-1].Value
-		o.AfterExtra = hujson.Extra(keep + string(prev.AfterExtra) + string(o.AfterExtra))
-		prev.AfterExtra = nil
-		if trailing {
+		if prev.AfterExtra == nil {
 			prev.AfterExtra = hujson.Extra{}
 		}
+		o.AfterExtra = joinExtra(keep, string(o.AfterExtra))
+	case i > 0:
+		prev := &o.Members[i-1].Value
+		o.AfterExtra = joinExtra(keep, string(prev.AfterExtra)+string(o.AfterExtra))
+		prev.AfterExtra = nil
 	default:
-		o.AfterExtra = hujson.Extra(keep + string(o.AfterExtra))
+		o.AfterExtra = joinExtra(keep, string(o.AfterExtra))
 	}
 	o.Members = slices.Delete(o.Members, i, i+1)
 	return d.pack(), nil

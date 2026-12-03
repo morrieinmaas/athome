@@ -6,49 +6,67 @@ import (
 	"testing"
 )
 
-// fuzzRoundTrip is the property every codec keeps, for any file: merging a fixed
-// fragment in either fails and leaves the file alone, or gives a file the
-// codec still reads with every value of the user's unchanged, and undoing the
-// merge gives the original bytes back. It never panics.
-func fuzzRoundTrip(t *testing.T, c codec, fragment string, in []byte) {
-	want, err := leavesOf(c, []byte(fragment))
-	if err != nil {
-		t.Fatalf("the fragment does not parse: %v", err)
+// fuzzRoundTrip is the property every codec keeps, for any file: merging a
+// fixed fragment in either fails and leaves the file alone, or gives a file the
+// codec still reads with every value of the user's unchanged; so does a second
+// merge of a changed fragment (new values, list/scalar flips, dropped keys); and
+// undoing the merges gives the original bytes back. It never panics.
+func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte) {
+	frag := func(text string) []leaf {
+		ls, err := leavesOf(c, []byte(text))
+		if err != nil {
+			t.Fatalf("the fragment does not parse: %v", err)
+		}
+		return ls
 	}
 	before, err := leavesOf(c, in)
 	if err != nil {
 		return // reported unparsable and left alone
 	}
-	m, err := mergeKeys(c, in, want, nil, nil)
+	m, err := mergeKeys(c, in, frag(first), nil, nil)
 	if err != nil {
 		return // a failed merge writes nothing
 	}
-	after, err := leavesOf(c, m.data)
-	if err != nil {
-		t.Fatalf("merged file does not parse: %v\nin  %q\nout %q", err, in, m.data)
-	}
-	got := leafValues(after)
-	for _, l := range before {
-		_, ours := m.keys[l.ptr]
-		if _, filled := l.val.(map[string]any); !ours && !filled && !reflect.DeepEqual(got[l.ptr], l.val) { // an empty object may be filled
-			t.Fatalf("user value %s changed\nin  %q\nout %q", l.ptr, in, m.data)
+	userKept := func(after []byte, ours ...map[string]any) {
+		t.Helper()
+		got, err := leavesOf(c, after)
+		if err != nil {
+			t.Fatalf("merged file does not parse: %v\nin  %q\nout %q", err, in, after)
+		}
+		have := leafValues(got)
+	next:
+		for _, l := range before {
+			for _, o := range ours {
+				if _, is := o[l.ptr]; is {
+					continue next
+				}
+			}
+			if !isEmptyMap(l.val) && !reflect.DeepEqual(have[l.ptr], l.val) { // an empty object may be filled
+				t.Fatalf("user value %s changed\nin  %q\nout %q", l.ptr, in, after)
+			}
 		}
 	}
-	back, err := mergeKeys(c, m.data, nil, m.keys, m.sections)
+	userKept(m.data, m.keys)
+	last := m
+	if m2, err := mergeKeys(c, m.data, frag(second), m.keys, m.sections); err == nil {
+		userKept(m2.data, m.keys, m2.keys)
+		last = m2
+	}
+	back, err := mergeKeys(c, last.data, nil, last.keys, last.sections)
 	if err != nil || !bytes.Equal(back.data, in) {
-		t.Fatalf("undo gave %q (%v)\nin  %q\nmid %q", back.data, err, in, m.data)
+		t.Fatalf("undo gave %q (%v)\nin  %q\nmid %q", back.data, err, in, last.data)
 	}
 }
 
-func fuzzCodec(f *testing.F, c codec, fragment string, seeds []string) {
+func fuzzCodec(f *testing.F, c codec, first, second string, seeds []string) {
 	for _, s := range seeds {
 		f.Add([]byte(s))
 	}
-	f.Fuzz(func(t *testing.T, in []byte) { fuzzRoundTrip(t, c, fragment, in) })
+	f.Fuzz(func(t *testing.T, in []byte) { fuzzRoundTrip(t, c, first, second, in) })
 }
 
 func FuzzMergeRoundTripTOML(f *testing.F) {
-	fuzzCodec(f, tomlCodec, "b = 2\n[t]\nx = [1, 2]\n[u.v]\ny = \"s\"\n", []string{
+	fuzzCodec(f, tomlCodec, "b = 2\n[t]\nx = [1, 2]\np = \"s\"\n[u.v]\ny = \"s\"\n", "b = \"two\"\n[t]\nx = 5\np = [1]\n[w]\nq = 1\n", []string{
 		"a = 1 # c\nb = \"x\" # d\n",
 		"[t]\r\na = 1 # c\r\n",
 		"a = [\n  1, # one\n  2,\n]\n",
@@ -80,7 +98,7 @@ func FuzzMergeRoundTripTOML(f *testing.F) {
 }
 
 func FuzzMergeRoundTripYAML(f *testing.F) {
-	fuzzCodec(f, yamlCodec, "b: 2\nn:\n  y: 1\n  l:\n    - a\n    - b\n", []string{
+	fuzzCodec(f, yamlCodec, "b: 2\nn:\n  y: 1\n  p: x\n  l:\n    - a\n    - b\n", "b: two\nn:\n  y: 3\n  p:\n    - q\n  l: x\nm:\n  k: 1\n", []string{
 		"a: 1 # c\nb: 'x' # d\n",
 		"a: # c\n",
 		"a:\n  - 1\nz: 1\n",
@@ -127,7 +145,7 @@ func FuzzMergeRoundTripYAML(f *testing.F) {
 }
 
 func FuzzMergeRoundTripJSONC(f *testing.F) {
-	fuzzCodec(f, jsoncCodec, "{\"b\": 2, \"n\": {\"x\": 1, \"m\": {\"z\": [1]}}}", []string{
+	fuzzCodec(f, jsoncCodec, "{\"b\": 2, \"n\": {\"x\": 1, \"m\": {\"z\": [1]}}}", "{\"b\": \"two\", \"n\": {\"x\": [2], \"m\": 1}, \"k\": {}}", []string{
 		"{\n  \"a\": 1, // c\n  \"b\": 2\n}\n",
 		"{\n  // about a\n  \"a\": 1,\n  \"b\": 2\n}\n",
 		"{\n  \"a\": 1 // c\n}\n",
@@ -154,7 +172,7 @@ func FuzzMergeRoundTripJSONC(f *testing.F) {
 }
 
 func FuzzMergeRoundTripINI(f *testing.F) {
-	fuzzCodec(f, iniCodec, "x = 1\n[s]\nb = 2\n[t]\nc = 3\n", []string{
+	fuzzCodec(f, iniCodec, "x = 1\n[s]\nb = 2\n[t]\nc = 3\n", "x = 5\n[s]\nb = 3\n[u]\nd = 1\n", []string{
 		"[s]\na = 1 ; c\n",
 		"[s]\na = 1\n[s]\nb = 1\n",
 		"[s]\na = 1",
@@ -167,7 +185,7 @@ func FuzzMergeRoundTripINI(f *testing.F) {
 }
 
 func FuzzMergeRoundTripBat(f *testing.F) {
-	fuzzCodec(f, batCodec, "--theme=\"b\"\n--map-syntax \"*.x:Go\"\n", []string{
+	fuzzCodec(f, batCodec, "--theme=\"b\"\n--map-syntax \"*.x:Go\"\n", "--theme=\"c\"\n--other=1\n", []string{
 		"--theme=\"a\"  \n",
 		"--theme=\"a\" # mine\n",
 		"--style=plain",

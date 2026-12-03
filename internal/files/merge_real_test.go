@@ -90,3 +90,27 @@ func TestCodecPanicLeavesTheFileAlone(t *testing.T) {
 		t.Errorf("mergeKeys = %v, %v", m, err)
 	}
 }
+
+// A codec that damages the file is caught by the engine, whatever the codec.
+type damaging struct {
+	codec
+	emptyOnSet, changeUser bool
+}
+
+func (d damaging) set([]byte, leaf) ([]byte, error) {
+	if d.emptyOnSet {
+		return nil, nil
+	}
+	return []byte("a = 1\nuser = 99\n"), nil
+}
+
+func TestPostConditionCatchesADamagingCodec(t *testing.T) {
+	want := []leaf{{ptr: "/a", val: 2.0, raw: "2"}}
+	keys := map[string]any{"/a": 1.0}
+	for _, d := range []damaging{{codec: tomlCodec, emptyOnSet: true}, {codec: tomlCodec, changeUser: true}} {
+		m, err := mergeKeys(d, []byte("a = 1\nuser = 1\n"), want, keys, nil)
+		if err == nil || m.data != nil {
+			t.Errorf("%+v: mergeKeys = %q, %v; want an error and no data", d, m.data, err)
+		}
+	}
+}

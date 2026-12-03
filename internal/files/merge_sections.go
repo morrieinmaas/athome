@@ -150,6 +150,22 @@ func (s sectioned) del(data []byte, ptr string) ([]byte, error) {
 	return cut(data, old.ls, old.le), nil
 }
 
+// taken is true when the table at ptr has no header but is defined some other
+// way: by dotted keys outside it, or as an inline table or value above it. A
+// header for it would be invalid.
+func (d *secDoc) taken(ptr string) bool {
+	if ptr == "" || d.tables[ptr] != nil {
+		return false
+	}
+	for _, l := range d.leaves {
+		if strings.HasPrefix(ptr+"/", l.ptr+"/") ||
+			strings.HasPrefix(l.ptr, ptr+"/") && l.tbl != ptr && !strings.HasPrefix(l.tbl, ptr+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func (s sectioned) add(data []byte, l leaf) ([]byte, string, error) {
 	d, err := s.scan(data)
 	if err != nil {
@@ -157,7 +173,7 @@ func (s sectioned) add(data []byte, l leaf) ([]byte, string, error) {
 	}
 	parts := ptrParts(l.ptr)
 	table, name := parts[:len(parts)-1], parts[len(parts)-1]
-	if underAny(d.arrays, ptrOf(table)) {
+	if underAny(d.arrays, ptrOf(table)) || d.taken(ptrOf(table)) {
 		return nil, "", errClash
 	}
 	br := lineBreak(data)

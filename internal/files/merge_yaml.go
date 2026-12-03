@@ -231,7 +231,7 @@ func (d *ydoc) endOf(n *yaml.Node, ind int) int {
 		}
 		return i + 1
 	case n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0:
-		if bytes.ContainsRune(d.data[s:lineEnd(d.data, s)], '+') { // keep-chomping: trailing blank lines are the value
+		if bytes.ContainsRune(blockIndicator(d.data[s:]), '+') { // keep-chomping: trailing blank lines are the value
 			d.fail(errors.New("yaml: keep-chomping block scalars are not supported"))
 		}
 		return d.blockEnd(s, ind)
@@ -240,6 +240,15 @@ func (d *ydoc) endOf(n *yaml.Node, ind int) int {
 		d.err = errors.New("yaml: multi-line plain scalar")
 	}
 	return s + len(n.Value)
+}
+
+// blockIndicator is the header token of a block scalar: `|`, `>` and their
+// chomping and indent marks, up to the first space.
+func blockIndicator(b []byte) []byte {
+	if i := bytes.IndexAny(b, " \t\r\n"); i >= 0 {
+		return b[:i]
+	}
+	return b
 }
 
 // blockEnd is the end of a block scalar: its last content line and the blank

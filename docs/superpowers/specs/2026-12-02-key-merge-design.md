@@ -39,8 +39,10 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 - A failed teardown of a file reports it and keeps that file's state entry.
 - YAML flow style is never scanned or edited: a flow value is the user's (`kept your value` when it differs), and a key whose ancestor or target map is flow is a clash. Keep-chomping block scalars (`|+`, `>+`) make the file unparsable.
 - A lone CR is not a line ending athome edits (unparsable). A file that ends without a line ending keeps ending without one, and a blank file's bytes come back after teardown.
+- Post-condition (R9), checked for every codec before anything is written: the result reads back; every value that is not athome's, before or after, is identical; every key athome wrote this run is in the file with the recorded value. A merge that fails it writes nothing, keeps the state as it was and reports `could not merge: <path>: <cause>`. An edit a codec refuses for the file's shape (`errClash`) leaves that key the user's; the file and the record change only when an edit worked.
+- A TOML table that is defined without a header (dotted keys, an inline table) is a clash for that key only.
 - mergeKeys recovers a codec panic into `could not merge: <path>` and leaves the file untouched.
-- Property test: `FuzzMergeRoundTrip<Codec>` (seeded with every fixture) holds that a merge either fails and leaves the file alone, or gives a file the codec still reads with the user's values unchanged, and that teardown restores the original bytes.
+- Property test: `FuzzMergeRoundTrip<Codec>` (seeded with every fixture) holds that a merge either fails and leaves the file alone, or gives a file the codec still reads with the user's values unchanged, and that, also after a second merge of a changed fragment (new values, list/scalar flips, dropped keys), teardown restores the original bytes.
 - A report names the file after the pointer, e.g. `kept your value: /add_newline (.config/starship.toml)`; `could not parse: <path>` is followed by the cause in brackets, and a failed edit reports `could not merge: <path>: <cause>`.
 - The file is backed up (A1's run folder) before athome's first edit of it.
 - An unparsable target is left untouched; reported `could not parse: <path>`; sync exits 0.

@@ -100,6 +100,7 @@ func lineEnd(data []byte, i int) int {
 // sectioned is the codec of a format that is top-level entries then tables or
 // sections (TOML and INI); a format supplies how to scan, quote and head.
 type sectioned struct {
+	ref    func(data []byte) (any, error) // an independent decoder, if there is one
 	scan   func(data []byte) (*secDoc, error)
 	key    func(name string) string
 	header func(table []string) string
@@ -173,7 +174,7 @@ func (s sectioned) add(data []byte, l leaf) ([]byte, string, error) {
 	}
 	parts := ptrParts(l.ptr)
 	table, name := parts[:len(parts)-1], parts[len(parts)-1]
-	if underAny(d.arrays, ptrOf(table)) || d.taken(ptrOf(table)) {
+	if d.tables[l.ptr] != nil || underAny(d.arrays, ptrOf(table)) || d.taken(ptrOf(table)) {
 		return nil, "", errClash
 	}
 	br := lineBreak(data)
@@ -219,7 +220,7 @@ func (s sectioned) prune(data []byte, ptr string) ([]byte, error) {
 
 // TOML.
 
-var tomlCodec = sectioned{scan: scanTOML, key: tomlKey, header: func(table []string) string {
+var tomlCodec = sectioned{ref: tomlReference, scan: scanTOML, key: tomlKey, header: func(table []string) string {
 	keys := make([]string, len(table))
 	for i, k := range table {
 		keys[i] = tomlKey(k)
@@ -344,7 +345,9 @@ func trimRight(d []byte, end int) int {
 	return end
 }
 
-// INI: [section] headers, key = value or key: value lines, # and ; comments.
+// INI: [section] headers, key = value or key: value lines (whichever separator
+// comes first), # and ; comments. A line that is none of these, an indented
+// continuation line included, makes the file unparsable.
 
 var iniCodec = sectioned{scan: scanINI, key: func(k string) string { return k }, header: func(t []string) string { return "[" + t[0] + "]" }}
 
@@ -353,14 +356,17 @@ func scanINI(data []byte) (*secDoc, error) {
 	for ls := 0; ls < len(data); {
 		le := lineEnd(data, ls)
 		line := string(bytes.TrimRight(data[ls:le], "\r\n"))
-		if m := iniHeader.FindStringSubmatch(line); m != nil {
+		trimmed := strings.TrimSpace(line)
+		sep := strings.IndexAny(line, "=:")
+		if m := awsHeader.FindStringSubmatch(line); m != nil {
 			b.table("/"+esc(strings.TrimSpace(m[1])), ls, le)
-		} else if k, v, ok := iniKey(line); ok {
-			vs := ls + strings.IndexAny(line, "=:") + 1
-			for vs < ls+len(line) && (data[vs] == ' ' || data[vs] == '\t') {
-				vs++
+		} else if trimmed != "" && trimmed[0] != '#' && trimmed[0] != ';' {
+			if line[0] == ' ' || line[0] == '\t' || sep <= 0 {
+				return nil, errors.New("ini: not a key line (continuation lines are not supported)")
 			}
-			b.entry([]string{k}, v, vs, vs+len(v), ls, le)
+			v := strings.TrimSpace(line[sep+1:])
+			vs := ls + sep + 1 + len(line[sep+1:]) - len(strings.TrimLeft(line[sep+1:], " \t"))
+			b.entry([]string{strings.TrimSpace(line[:sep])}, v, vs, vs+len(v), ls, le)
 		}
 		ls = le
 	}

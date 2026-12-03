@@ -11,14 +11,10 @@ type awsSection struct {
 	keys [][2]string // key, value
 }
 
-var iniHeader = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*(?:[#;].*)?$`)
+var awsHeader = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*(?:[#;].*)?$`)
 
-func iniKey(l string) (key, val string, ok bool) {
-	at := strings.IndexAny(l, "=:")
-	k, v, found := l, "", at >= 0
-	if found {
-		k, v = l[:at], l[at+1:]
-	}
+func awsKey(l string) (key, val string, ok bool) {
+	k, v, found := strings.Cut(l, "=")
 	k = strings.TrimSpace(k)
 	if !found || k == "" || strings.HasPrefix(k, "#") || strings.HasPrefix(k, ";") || strings.HasPrefix(k, "[") {
 		return "", "", false
@@ -30,9 +26,9 @@ func iniKey(l string) (key, val string, ok bool) {
 func parseAWS(lines []string) []awsSection {
 	var out []awsSection
 	for _, l := range lines {
-		if m := iniHeader.FindStringSubmatch(l); m != nil {
+		if m := awsHeader.FindStringSubmatch(l); m != nil {
 			out = append(out, awsSection{name: strings.TrimSpace(m[1])})
-		} else if k, v, ok := iniKey(l); ok && len(out) > 0 {
+		} else if k, v, ok := awsKey(l); ok && len(out) > 0 {
 			s := &out[len(out)-1]
 			s.keys = append(s.keys, [2]string{k, v})
 		}
@@ -87,7 +83,7 @@ func applyAWS(lines, wanted []string, cr string) (out, added, sections []string)
 func insertKey(lines []string, name, line string) []string {
 	at, in := -1, false
 	for i, l := range lines {
-		if m := iniHeader.FindStringSubmatch(l); m != nil {
+		if m := awsHeader.FindStringSubmatch(l); m != nil {
 			if in {
 				break
 			}
@@ -95,7 +91,7 @@ func insertKey(lines []string, name, line string) []string {
 			if in {
 				at = i
 			}
-		} else if _, _, ok := iniKey(l); ok && in {
+		} else if _, _, ok := awsKey(l); ok && in {
 			at = i
 		}
 	}

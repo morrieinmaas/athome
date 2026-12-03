@@ -304,7 +304,7 @@ func (j jsoncC) prune(data []byte, ptr string) ([]byte, error) {
 		return data, nil
 	}
 	if o, i := d.member(ptr); o != nil {
-		if sub, ok := o.Members[i].Value.Value.(*hujson.Object); ok && len(sub.Members) == 0 {
+		if sub, ok := o.Members[i].Value.Value.(*hujson.Object); ok && len(sub.Members) == 0 && sub.AfterExtra.IsStandard() { // comments in it are the user's
 			return j.del(data, ptr)
 		}
 	}

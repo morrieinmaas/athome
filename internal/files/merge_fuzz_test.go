@@ -2,9 +2,11 @@ package files
 
 import (
 	"bytes"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -40,10 +42,28 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 		}
 		return out
 	}
-	// userIntact: what the file held at the start is there, unless athome's.
+	// userIntact: what the file held at the start is there, unless athome's,
+	// compared with the reference decoder (the source text for a format without
+	// one), never with the codec's own scanner.
+	refOf := func(data []byte) (any, bool) {
+		r, ok := c.(referenced)
+		if !ok {
+			return nil, false
+		}
+		v, err := r.reference(data)
+		if errors.Is(err, errNoReference) {
+			return nil, false
+		}
+		if err != nil {
+			t.Fatalf("the reference decoder rejects a file the codec reads: %v\n%q", err, data)
+		}
+		return v, true
+	}
+	refBefore, hasRef := refOf(in)
 	userIntact := func(data []byte, ours ...map[string]any) {
 		t.Helper()
 		got := read(data)
+		refAfter, _ := refOf(data)
 	next:
 		for _, l := range before {
 			for _, o := range ours {
@@ -51,7 +71,17 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 					continue next
 				}
 			}
-			if o, there := got[l.ptr]; !isEmptyMap(l.val) && (!there || o.raw != l.raw) { // an empty object may be filled
+			o, there := got[l.ptr]
+			if !there && isEmptyMap(l.val) && slices.ContainsFunc(slices.Collect(maps.Keys(got)), func(p string) bool { return strings.HasPrefix(p, l.ptr+"/") }) {
+				continue // an empty object that was filled
+			}
+			same := there && o.raw == l.raw
+			if hasRef {
+				bv, bok := refAt(refBefore, l.ptr)
+				av, aok := refAt(refAfter, l.ptr)
+				same = same && bok == aok && reflect.DeepEqual(bv, av)
+			}
+			if !same {
 				t.Fatalf("user value %s changed\nin  %q\nout %q", l.ptr, in, data)
 			}
 		}

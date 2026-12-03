@@ -96,7 +96,7 @@ func TestCodecPanicLeavesTheFileAlone(t *testing.T) {
 // post-condition must refuse whatever the codec does.
 type meddling struct {
 	codec
-	onSet, onDel func([]byte) []byte
+	onSet, onDel, onAdd func([]byte) []byte
 }
 
 func (d meddling) set(data []byte, l leaf) ([]byte, error) {
@@ -109,6 +109,17 @@ func (d meddling) del(data []byte, ptr string) ([]byte, error) {
 	return d.onDel(out), err
 }
 
+func (d meddling) add(data []byte, l leaf) ([]byte, string, error) {
+	out, created, err := d.codec.add(data, l)
+	if d.onAdd != nil {
+		out = d.onAdd(out)
+	}
+	return out, created, err
+}
+
+// reference passes the wrapped codec's independent decoder through.
+func (d meddling) reference(data []byte) (any, error) { return d.codec.(referenced).reference(data) }
+
 func identity(b []byte) []byte { return b }
 
 func TestPostConditionRefusesADamagingCodec(t *testing.T) {
@@ -120,10 +131,10 @@ func TestPostConditionRefusesADamagingCodec(t *testing.T) {
 		want  []leaf
 		keys  map[string]any
 	}{
-		{"a delete that wipes the file on a re-sync drop", meddling{tomlCodec, identity, func([]byte) []byte { return nil }}, two, map[string]any{"/a": norm(1)}},
-		{"a delete that wipes the file on teardown", meddling{tomlCodec, identity, func([]byte) []byte { return nil }}, nil, map[string]any{"/a": norm(1)}},
-		{"a set that also changes a kept user key", meddling{tomlCodec, func(b []byte) []byte { return bytes.Replace(b, []byte("user = 7"), []byte("user = 8"), 1) }, identity}, one, map[string]any{"/a": norm(1)}},
-		{"damage to an unchanged recorded key", meddling{tomlCodec, func(b []byte) []byte { return bytes.Replace(b, []byte("keep = 5"), []byte("keep = 6"), 1) }, identity}, append(one, leaf{ptr: "/keep", val: norm(5), raw: "5"}), map[string]any{"/a": norm(1), "/keep": norm(5)}},
+		{"a delete that wipes the file on a re-sync drop", meddling{codec: tomlCodec, onSet: identity, onDel: func([]byte) []byte { return nil }}, two, map[string]any{"/a": norm(1)}},
+		{"a delete that wipes the file on teardown", meddling{codec: tomlCodec, onSet: identity, onDel: func([]byte) []byte { return nil }}, nil, map[string]any{"/a": norm(1)}},
+		{"a set that also changes a kept user key", meddling{codec: tomlCodec, onSet: func(b []byte) []byte { return bytes.Replace(b, []byte("user = 7"), []byte("user = 8"), 1) }, onDel: identity}, one, map[string]any{"/a": norm(1)}},
+		{"damage to an unchanged recorded key", meddling{codec: tomlCodec, onSet: func(b []byte) []byte { return bytes.Replace(b, []byte("keep = 5"), []byte("keep = 6"), 1) }, onDel: identity}, append(one, leaf{ptr: "/keep", val: norm(5), raw: "5"}), map[string]any{"/a": norm(1), "/keep": norm(5)}},
 	}
 	for _, c := range cases {
 		m, err := mergeKeys(c.codec, []byte(in), c.want, c.keys, nil)
@@ -144,5 +155,16 @@ func TestComparisonKeepsDigitsAndBytes(t *testing.T) {
 	m, err = mergeKeys(iniCodec, []byte("[s]\na = \xff\n"), want, map[string]any{"/s/a": "\xfe"}, nil)
 	if err != nil || string(m.data) != "[s]\na = \xff\n" || len(m.notes) != 1 {
 		t.Errorf("invalid UTF-8: %q %v %v, want kept", m.data, m.notes, err)
+	}
+}
+
+// A YAML flow value has no source text of its own to compare; the reference
+// decoder sees the change.
+func TestPostConditionSeesAChangedFlowValue(t *testing.T) {
+	c := meddling{codec: yamlCodec, onSet: identity, onDel: identity}
+	c.onAdd = func(b []byte) []byte { return bytes.Replace(b, []byte("[1, 2]"), []byte("[1, 3]"), 1) }
+	m, err := mergeKeys(c, []byte("a: [1, 2]\n"), []leaf{{ptr: "/b", val: norm(2), raw: "2"}}, nil, nil)
+	if err == nil || m.data != nil {
+		t.Errorf("mergeKeys = %q, %v; want an error and no data", m.data, err)
 	}
 }

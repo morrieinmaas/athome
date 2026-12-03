@@ -236,7 +236,7 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 			return merged{}, err
 		}
 	}
-	if err := m.check(c, orig, keys); err != nil {
+	if err := m.check(c, data, orig, keys); err != nil {
 		return merged{}, err
 	}
 	if len(m.keys) == 0 {
@@ -330,7 +330,7 @@ func (m *merged) update(c codec, w leaf, have any) error {
 // value of the original outside the plan is in the result with the same source
 // text; every planned value is there as planned and every deleted one gone; and
 // what the record gained or changed is in the file.
-func (m *merged) check(c codec, orig []leaf, keys map[string]any) error {
+func (m *merged) check(c codec, data []byte, orig []leaf, keys map[string]any) error {
 	after, err := leavesOf(c, m.data)
 	if err != nil {
 		return fmt.Errorf("the merge would leave an unparsable file: %v", err)
@@ -339,13 +339,18 @@ func (m *merged) check(c codec, orig []leaf, keys map[string]any) error {
 	for _, l := range after {
 		out[l.ptr] = l
 	}
+	same, err := independentView(c, data, m.data)
+	if err != nil {
+		return err
+	}
 	outside := false
 	for _, l := range orig {
 		if _, planned := m.plan[l.ptr]; planned || m.gone[l.ptr] {
 			continue
 		}
 		outside = true
-		if o, there := out[l.ptr]; !(there && o.raw == l.raw) && !(!there && isEmptyMap(l.val) && m.filled(l.ptr)) {
+		o, there := out[l.ptr]
+		if filled := !there && isEmptyMap(l.val) && m.filled(l.ptr); !filled && !(there && o.raw == l.raw && same(l.ptr)) {
 			return fmt.Errorf("the merge would change %s, which it does not own", l.ptr)
 		}
 	}
@@ -442,68 +447,6 @@ func (m *merged) drop(c codec, ptr string) (err error) {
 
 func parentPtr(ptr string) string { return ptr[:strings.LastIndex(ptr, "/")] }
 
-// mergeSpec is one user file athome keeps keys in: the target, the fragment
-// chezmoi renders for it, and the file's format.
-type mergeSpec struct {
-	rel, frag string
-	c         codec
-}
-
-func mergeTarget(tool, rel string, c codec) mergeSpec {
-	return mergeSpec{rel: rel, frag: ".config/athome/files/" + tool + "/" + rel[strings.LastIndex(rel, "/")+1:], c: c}
-}
-
-// mergeSpecs are the tools with no include of their own (spec, "Scope").
-var mergeSpecs = []mergeSpec{
-	mergeTarget("starship", ".config/starship.toml", tomlCodec),
-	mergeTarget("bottom", ".config/bottom/bottom.toml", tomlCodec),
-	mergeTarget("btm", ".config/btm/btm.toml", tomlCodec),
-	mergeTarget("superfile", ".config/superfile/config.toml", tomlCodec),
-	mergeTarget("worktrunk", ".config/worktrunk/config.toml", tomlCodec),
-	mergeTarget("direnv", ".config/direnv/direnv.toml", tomlCodec),
-	mergeTarget("gh", ".config/gh/config.yml", yamlCodec),
-	mergeTarget("lazygit", ".config/lazygit/config.yml", yamlCodec),
-	mergeTarget("lazydocker", ".config/lazydocker/config.yml", yamlCodec),
-	mergeTarget("zed", ".config/zed/settings.json", jsoncCodec),
-	mergeTarget("opencode", ".config/opencode/opencode.json", jsoncCodec),
-	mergeTarget("opensessions", ".config/opensessions/config.json", jsoncCodec),
-	mergeTarget("fastfetch", ".config/fastfetch/config.jsonc", jsoncCodec),
-	mergeTarget("matterhorn", ".config/matterhorn/config.ini", iniCodec),
-	mergeTarget("bat", ".config/bat/config", batCodec),
-	mergeTarget("zed", ".config/zed/keymap.json", wholeCodec),
-	mergeTarget("smug", ".config/smug/misc.yaml", wholeCodec),
-	mergeTarget("smug", ".config/smug/personal.yaml", wholeCodec),
-	mergeTarget("smug", ".config/smug/sidebiz.yaml", wholeCodec),
-	mergeTarget("smug", ".config/smug/work.yaml", wholeCodec),
-}
-
-// leafValues maps each pointer of a file to its value.
-func leafValues(ls []leaf) map[string]any {
-	m := make(map[string]any, len(ls))
-	for _, l := range ls {
-		m[l.ptr] = l.val
-	}
-	return m
-}
-
-// adopt is the seeding of a file that was edited before athome gave up writing
-// it: a key whose value is already athome's desired one becomes athome's, any
-// other key the user holds is theirs and is reported.
-func adopt(have, want []leaf) (keys map[string]any, notes []string) {
-	cur := leafValues(have)
-	keys = map[string]any{}
-	for _, w := range want {
-		if v, there := cur[w.ptr]; there && reflect.DeepEqual(v, w.val) {
-			keys[w.ptr] = w.val
-		} else if there {
-			notes = append(notes, noteKept+w.ptr)
-		}
-	}
-	return keys, notes
-}
-
-func firstLine(s string) string { return strings.SplitN(s, "\n", 2)[0] }
-
 func lineStart(data []byte, i int) int { return bytes.LastIndexByte(data[:i], '\n') + 1 }
 
 // createdAt is the outermost container add made when it walked depth levels
@@ -513,14 +456,4 @@ func createdAt(parts []string, depth int) string {
 		return ptrOf(parts[:depth+1])
 	}
 	return ""
-}
-
-// mergeFailure is the report of a file that could not be merged: unreadable
-// (with the cause) or an edit that failed.
-func mergeFailure(rel string, err error) string {
-	var bad *parseError
-	if errors.As(err, &bad) {
-		return reportUnparsable + rel + " (" + firstLine(bad.Error()) + ")"
-	}
-	return reportMerge + rel + ": " + firstLine(err.Error())
 }

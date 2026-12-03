@@ -209,9 +209,9 @@ func stripAWS(lines, wanted, added, sections []string) []string {
 	sec := ""
 	touched := map[string]bool{}
 	for _, l := range lines {
-		if m := iniHeader.FindStringSubmatch(l); m != nil {
+		if m := awsHeader.FindStringSubmatch(l); m != nil {
 			sec = strings.TrimSpace(m[1])
-		} else if k, v, ok := iniKey(l); ok {
+		} else if k, v, ok := awsKey(l); ok {
 			id := strings.ToLower(sec + "/" + k)
 			if isAdded[id] && want[id] == v {
 				touched[sec] = true
@@ -224,14 +224,14 @@ func stripAWS(lines, wanted, added, sections []string) []string {
 		if !slices.Contains(sections, name) {
 			continue // the user's own section header stays
 		}
-		out = dropEmptySection(out, awsSectionAt(out, name), iniHeader.MatchString)
+		out = dropEmptySection(out, awsSectionAt(out, name), awsHeader.MatchString)
 	}
 	return out
 }
 
 func awsSectionAt(lines []string, name string) int {
 	return slices.IndexFunc(lines, func(l string) bool {
-		m := iniHeader.FindStringSubmatch(l)
+		m := awsHeader.FindStringSubmatch(l)
 		return m != nil && strings.TrimSpace(m[1]) == name
 	})
 }

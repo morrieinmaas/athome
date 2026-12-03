@@ -78,3 +78,15 @@ func TestYAMLDoubleQuotedEscapes(t *testing.T) {
 		t.Errorf("leaves = %v, %v", ls, err)
 	}
 }
+
+type panicking struct{ codec }
+
+func (panicking) add([]byte, leaf) ([]byte, string, error) { panic("boom") }
+
+func TestCodecPanicLeavesTheFileAlone(t *testing.T) {
+	want := []leaf{{ptr: "/b", val: 2.0, raw: "2"}}
+	m, err := mergeKeys(panicking{tomlCodec}, []byte("a = 1\n"), want, nil, nil)
+	if err == nil || len(m.data) != 0 || mergeFailure("f", err) != "could not merge: f: editing panicked: boom" {
+		t.Errorf("mergeKeys = %v, %v", m, err)
+	}
+}

@@ -15,9 +15,10 @@ import (
 // its JSON Pointer. raw is the value as written in the source, so a value
 // athome adds or updates keeps the fragment's own formatting.
 type leaf struct {
-	ptr string
-	val any
-	raw string
+	ptr   string
+	val   any
+	raw   string
+	fixed bool // read for comparing only: never edited (YAML flow style)
 }
 
 // codec reads and splices one file format. leaves lists the values in document
@@ -102,17 +103,41 @@ func tailText(data []byte, at int, text, br string) string {
 	return text
 }
 
+// errClash is returned by a codec that cannot add a key where the file's own
+// shape is in the way; the key is the user's and is reported kept.
+var errClash = errors.New("a value or flow collection is in the way")
+
+// rootPtr marks a root object that add made in a blank file.
+const rootPtr = "/"
+
 // parseError is a file or fragment the codec could not read.
 type parseError struct{ err error }
 
 func (e *parseError) Error() string { return e.err.Error() }
 func (e *parseError) Unwrap() error { return e.err }
 
+func hasBareCR(data []byte) bool {
+	for i, c := range data {
+		if c == '\r' && (i+1 == len(data) || data[i+1] != '\n') {
+			return true
+		}
+	}
+	return false
+}
+
 // leavesOf reads a file's values through its codec. A pointer that appears
 // twice (a repeated key) makes the file unparsable, as edits could not tell
 // which one they hit.
-func leavesOf(c codec, data []byte) ([]leaf, error) {
-	ls, err := c.leaves(data)
+func leavesOf(c codec, data []byte) (ls []leaf, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			ls, err = nil, &parseError{fmt.Errorf("parser panic: %v", r)}
+		}
+	}()
+	if hasBareCR(data) {
+		return nil, &parseError{errors.New("a lone CR is not a line ending athome edits")}
+	}
+	ls, err = c.leaves(data)
 	if err != nil {
 		return nil, &parseError{err}
 	}
@@ -129,25 +154,36 @@ func leavesOf(c codec, data []byte) ([]leaf, error) {
 // mergeKeys applies the merge rule per key path (spec, "Merge rule per key
 // path"): want is athome's desired values, keys what it last wrote. With no
 // want it undoes the keys still at their recorded value, which is teardown.
-func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections []string) (merged, error) {
+func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections []string) (m merged, err error) {
+	defer func() { // a codec that panics leaves the file as it was
+		if r := recover(); r != nil {
+			m, err = merged{}, fmt.Errorf("editing panicked: %v", r)
+		}
+	}()
 	cur, err := leavesOf(c, data)
 	if err != nil {
 		return merged{}, err
 	}
-	have := leafValues(cur)
-	m := merged{data: data, keys: maps.Clone(keys), sections: slices.Clone(sections)}
+	have, fixed := leafValues(cur), map[string]bool{}
+	for _, l := range cur {
+		fixed[l.ptr] = l.fixed
+	}
+	m = merged{data: data, keys: maps.Clone(keys), sections: slices.Clone(sections)}
 	if m.keys == nil {
 		m.keys = map[string]any{}
 	}
 	wanted := map[string]bool{}
 	for _, w := range want {
+		if w.fixed {
+			return merged{}, errors.New("a fragment cannot use flow style: " + w.ptr)
+		}
 		wanted[w.ptr] = true
 	}
 	for _, ptr := range slices.Sorted(maps.Keys(keys)) {
 		if wanted[ptr] {
 			continue
 		}
-		if v, there := have[ptr]; there && reflect.DeepEqual(v, keys[ptr]) {
+		if v, there := have[ptr]; there && !fixed[ptr] && reflect.DeepEqual(v, keys[ptr]) {
 			if err := m.drop(c, ptr); err != nil {
 				return merged{}, err
 			}
@@ -158,7 +194,11 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 		rec, recorded := keys[w.ptr]
 		v, there := have[w.ptr]
 		switch {
-		case !there && clash(have, w.ptr):
+		case fixed[w.ptr]:
+			if !reflect.DeepEqual(v, w.val) {
+				m.notes = append(m.notes, noteKept+w.ptr)
+			}
+		case !there && clash(have, fixed, w.ptr):
 			m.notes = append(m.notes, noteKept+w.ptr)
 		case !there && !recorded:
 			err = m.insert(c, w)
@@ -174,6 +214,9 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 			m.keys[w.ptr] = w.val
 		default:
 			m.notes = append(m.notes, noteKept+w.ptr)
+		}
+		if errors.Is(err, errClash) {
+			m.notes, err = append(m.notes, noteKept+w.ptr), nil
 		}
 		if err != nil {
 			return merged{}, err
@@ -193,9 +236,9 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 
 // clash is true when the file holds a container where ptr is a value, or a
 // value where ptr needs a container; such a key is the user's and left alone.
-func clash(have map[string]any, ptr string) bool {
+func clash(have map[string]any, fixed map[string]bool, ptr string) bool {
 	for p, v := range have {
-		if strings.HasPrefix(p, ptr+"/") || strings.HasPrefix(ptr, p+"/") && !reflect.DeepEqual(v, map[string]any{}) {
+		if strings.HasPrefix(p, ptr+"/") || strings.HasPrefix(ptr, p+"/") && (fixed[p] || !reflect.DeepEqual(v, map[string]any{})) {
 			return true
 		}
 	}
@@ -222,15 +265,16 @@ func (m *merged) drop(c codec, ptr string) (err error) {
 		return err
 	}
 	for _, sec := range slices.Clone(m.sections) {
-		if !strings.HasPrefix(ptr, sec+"/") {
-			continue
-		}
-		for at := parentPtr(ptr); len(at) >= len(sec); at = parentPtr(at) {
+		root := sec == rootPtr
+		for at := ptr; at != ""; {
+			if at = parentPtr(at); !root && !(at == sec || strings.HasPrefix(at, sec+"/")) {
+				break
+			}
 			pruned, err := c.prune(m.data, at)
 			if err != nil {
 				return err
 			}
-			if at == sec && !bytes.Equal(pruned, m.data) {
+			if (at == sec || root && at == "") && !bytes.Equal(pruned, m.data) {
 				m.sections = slices.DeleteFunc(m.sections, func(s string) bool { return s == sec })
 			}
 			m.data = pruned

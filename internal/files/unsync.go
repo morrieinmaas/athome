@@ -67,6 +67,9 @@ func (s *session) unsyncMerge(sp mergeSpec, backup func(string) (string, error))
 		return "", err
 	}
 	t := s.st.Targets[sp.rel]
+	if len(t.Keys) == 0 && len(t.Sections) == 0 {
+		return "", nil
+	}
 	m, err := mergeKeys(sp.c, uf.data, nil, t.Keys, t.Sections)
 	switch {
 	case err != nil:

@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -23,6 +24,7 @@ type yent struct {
 	leaf
 	vs, ve, ls, le int
 	list           bool // a block list
+	block          bool // a block scalar
 	itemIndent     int
 }
 
@@ -60,7 +62,7 @@ func parseYAML(data []byte) (*ydoc, error) {
 		return nil, errors.New("yaml: more than one document")
 	}
 	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode || root.Style&yaml.FlowStyle != 0 {
+	if root.Kind != yaml.MappingNode || root.Style&yaml.FlowStyle != 0 || len(root.Content) == 0 {
 		return nil, errors.New("yaml: not a block map")
 	}
 	if err := checkYAML(root); err != nil {
@@ -112,12 +114,18 @@ func (d *ydoc) mapping(m *yaml.Node, ptr string) {
 		k, v := m.Content[i], m.Content[i+1]
 		p := ptr + "/" + esc(k.Value)
 		ind := k.Column - 1
-		if v.Kind == yaml.MappingNode && v.Style&yaml.FlowStyle == 0 && len(v.Content) > 0 {
-			d.conts[p] = ycont{indent: v.Content[0].Column - 1, end: lineEnd(d.data, d.endOf(v, ind))}
+		if v.Kind == yaml.MappingNode && len(v.Content) > 0 {
+			d.conts[p] = d.cont(v, ind)
 			d.mapping(v, p)
 			continue
 		}
-		e := yent{leaf: leaf{ptr: p}, ls: d.lines[k.Line-1], list: v.Kind == yaml.SequenceNode && v.Style&yaml.FlowStyle == 0}
+		if v.Kind != yaml.ScalarNode && (v.Style&yaml.FlowStyle != 0 || v.Kind == yaml.SequenceNode && hasFlow(v)) {
+			val, err := yamlValue(v) // flow text is never scanned or edited
+			d.ents = append(d.ents, yent{leaf: leaf{ptr: p, val: norm(val), fixed: true}})
+			d.fail(err)
+			continue
+		}
+		e := yent{leaf: leaf{ptr: p}, ls: d.lines[k.Line-1], list: v.Kind == yaml.SequenceNode}
 		switch {
 		case emptyNull(v):
 			e.vs = d.colon(k)
@@ -128,16 +136,40 @@ func (d *ydoc) mapping(m *yaml.Node, ptr string) {
 			e.vs = d.off(v)
 			e.ve = d.endOf(v, ind)
 		}
+		e.block = v.Kind == yaml.ScalarNode && v.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0
 		e.le = e.ve
 		if !e.list {
 			e.le = lineEnd(d.data, e.ve)
 		}
 		val, err := yamlValue(v)
-		if d.err == nil {
-			d.err = err
-		}
+		d.fail(err)
 		e.val, e.raw = norm(val), string(d.data[e.vs:e.ve])
 		d.ents = append(d.ents, e)
+	}
+}
+
+// hasFlow is true when a node or one below it is written in flow style.
+func hasFlow(n *yaml.Node) bool {
+	if n.Kind != yaml.ScalarNode && n.Style&yaml.FlowStyle != 0 {
+		return true
+	}
+	return slices.ContainsFunc(n.Content, hasFlow)
+}
+
+// cont is where keys can be added to a block map: after its last line, which
+// is unknown (end -1) when that line ends in flow text.
+func (d *ydoc) cont(m *yaml.Node, ind int) ycont {
+	end := d.endOf(m, ind)
+	if end >= 0 {
+		end = lineEnd(d.data, end)
+	}
+	return ycont{indent: m.Content[0].Column - 1, end: end}
+}
+
+// fail keeps the first error met while reading positions.
+func (d *ydoc) fail(err error) {
+	if d.err == nil {
+		d.err = err
 	}
 }
 
@@ -163,21 +195,22 @@ func (d *ydoc) colon(k *yaml.Node) int {
 	return i + 1
 }
 
-// endOf is the offset just past a node, before any comment. ind is the indent
-// of the key that holds a block scalar.
+// endOf is the offset just past a node, before any comment, or -1 for flow
+// text, which is never scanned. ind is the indent of the key that holds a block
+// scalar.
 func (d *ydoc) endOf(n *yaml.Node, ind int) int {
 	s := d.off(n)
 	switch {
-	case n.Kind == yaml.SequenceNode && n.Style&yaml.FlowStyle == 0:
+	case n.Kind != yaml.ScalarNode && n.Style&yaml.FlowStyle != 0:
+		return -1
+	case n.Kind == yaml.SequenceNode:
 		return d.endOf(n.Content[len(n.Content)-1], n.Column-1)
-	case n.Kind == yaml.MappingNode && n.Style&yaml.FlowStyle == 0:
+	case n.Kind == yaml.MappingNode:
 		k, v := n.Content[len(n.Content)-2], n.Content[len(n.Content)-1]
 		if emptyNull(v) {
 			return d.colon(k)
 		}
 		return d.endOf(v, k.Column-1)
-	case n.Kind != yaml.ScalarNode:
-		return d.flowEnd(s)
 	case n.Style&yaml.DoubleQuotedStyle != 0:
 		i := s + 1
 		for ; i < len(d.data) && d.data[i] != '"'; i++ {
@@ -198,6 +231,9 @@ func (d *ydoc) endOf(n *yaml.Node, ind int) int {
 		}
 		return i + 1
 	case n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0:
+		if bytes.ContainsRune(d.data[s:lineEnd(d.data, s)], '+') { // keep-chomping: trailing blank lines are the value
+			d.fail(errors.New("yaml: keep-chomping block scalars are not supported"))
+		}
 		return d.blockEnd(s, ind)
 	}
 	if !bytes.HasPrefix(d.data[s:], []byte(n.Value)) {
@@ -206,43 +242,18 @@ func (d *ydoc) endOf(n *yaml.Node, ind int) int {
 	return s + len(n.Value)
 }
 
-// blockEnd is the end of a block scalar's last content line.
+// blockEnd is the end of a block scalar: its last content line and the blank
+// lines after it, which a new key must not be put in front of.
 func (d *ydoc) blockEnd(s, ind int) int {
 	end := trimRight(d.data, lineEnd(d.data, s)-1)
 	for at := lineEnd(d.data, s); at < len(d.data); at = lineEnd(d.data, at) {
 		line := bytes.TrimRight(d.data[at:lineEnd(d.data, at)], "\r\n")
-		if len(bytes.TrimLeft(line, " ")) == 0 {
-			continue
-		}
-		if len(line)-len(bytes.TrimLeft(line, " ")) <= ind {
+		if len(bytes.TrimLeft(line, " ")) > 0 && len(line)-len(bytes.TrimLeft(line, " ")) <= ind {
 			break
 		}
 		end = at + len(line)
 	}
 	return end
-}
-
-// flowEnd is the offset just past the flow collection starting at i.
-func (d *ydoc) flowEnd(i int) int {
-	depth := 0
-	for ; i < len(d.data); i++ {
-		switch c := d.data[i]; c {
-		case '[', '{':
-			depth++
-		case ']', '}':
-			if depth--; depth == 0 {
-				return i + 1
-			}
-		case '"', '\'':
-			for i++; i < len(d.data) && d.data[i] != c; i++ {
-				if c == '"' && d.data[i] == '\\' {
-					i++
-				}
-			}
-		}
-	}
-	d.err = errors.New("yaml: unterminated flow collection")
-	return i
 }
 
 func (yamlC) leaves(data []byte) ([]leaf, error) {
@@ -363,11 +374,16 @@ func (yamlC) add(data []byte, l leaf) ([]byte, string, error) {
 		next, ok := d.conts[ptrOf(parts[:depth+1])]
 		if !ok {
 			if d.find(ptrOf(parts[:depth+1])) != nil {
-				return nil, "", errors.New("yaml: cannot add under a value: " + ptrOf(parts[:depth+1]))
+				return nil, "", errClash
 			}
 			break
 		}
 		cur = next
+	}
+	// A block scalar that ends the file without a line ending would take the break
+	// a new key needs into its value.
+	if cur.end < 0 || !endsLine(data) && slices.ContainsFunc(d.ents, func(e yent) bool { return e.block && e.ve == len(data) }) {
+		return nil, "", errClash
 	}
 	br, indent, created := lineBreak(data), cur.indent, createdAt(parts, depth)
 	var sb strings.Builder

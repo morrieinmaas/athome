@@ -37,6 +37,10 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 - A file in which one pointer appears twice, or an object or map holds a repeated key at any depth, is unparsable; the check is part of each codec's parse.
 - Type clash: where the user has a container and athome wants a value (or the reverse), the key is reported `kept your value: <pointer>` and nothing is touched; edits act only on a value at the exact pointer, never on a container.
 - A failed teardown of a file reports it and keeps that file's state entry.
+- YAML flow style is never scanned or edited: a flow value is the user's (`kept your value` when it differs), and a key whose ancestor or target map is flow is a clash. Keep-chomping block scalars (`|+`, `>+`) make the file unparsable.
+- A lone CR is not a line ending athome edits (unparsable). A file that ends without a line ending keeps ending without one, and a blank file's bytes come back after teardown.
+- mergeKeys recovers a codec panic into `could not merge: <path>` and leaves the file untouched.
+- Property test: `FuzzMergeRoundTrip<Codec>` (seeded with every fixture) holds that a merge either fails and leaves the file alone, or gives a file the codec still reads with the user's values unchanged, and that teardown restores the original bytes.
 - A report names the file after the pointer, e.g. `kept your value: /add_newline (.config/starship.toml)`; `could not parse: <path>` is followed by the cause in brackets, and a failed edit reports `could not merge: <path>: <cause>`.
 - The file is backed up (A1's run folder) before athome's first edit of it.
 - An unparsable target is left untouched; reported `could not parse: <path>`; sync exits 0.
@@ -52,7 +56,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 - Insertion points:
   - a top-level TOML key or INI key goes before the first table or section;
   - a key of a table or section goes after that table's last key line;
-  - a missing table or section is appended at the end, after one blank line;
+  - a missing table or section is appended at the end, after one blank line (always added, so that removal takes exactly it away);
   - a JSONC key goes after the last member of its object, keeping the object's trailing comma style;
   - a YAML key goes after the last key of its map, at that map's indent.
 - Line endings follow the file (CRLF kept).

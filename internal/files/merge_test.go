@@ -1,6 +1,7 @@
 package files_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -472,4 +473,72 @@ func TestTeardownKeepsTheRecordOfAnUnparsableFile(t *testing.T) {
 		t.Errorf("the record was wiped: %v", got)
 	}
 	f.wantReport("could not parse: " + starship)
+}
+
+func TestYAMLFlowStyleIsLeftAlone(t *testing.T) {
+	for _, in := range []string{"a: [it's, b]\n", "a: {k: don't}\n", "a: [x, # it's\n  b]\n", "n: {x: 1}\n"} {
+		f := newFx(t)
+		desired := "a: [y]\n"
+		if in[0] == 'n' {
+			desired = "n:\n  y: 2\n"
+		}
+		f.write(".config/athome/files/gh/config.yml", desired)
+		f.write(ghCfg, in)
+		f.sync()
+		f.assertFile(ghCfg, in)
+	}
+	f := newFx(t)
+	f.wantMerge(ghCfg, ghFr, "n:\n  x: {a: 1}\n", "n:\n  y: 2\n", "", "n:\n  x: {a: 1}\n")
+	f.wantReport("kept your value: /n/y")
+}
+
+func TestYAMLKeepChompingIsUnparsable(t *testing.T) {
+	f := newFx(t)
+	const in = "n:\n  s: |+\n    hi\n\nz: 1\n"
+	f.wantMerge(ghCfg, ghFr, in, "n:\n  y: 2\n", "", in)
+	f.wantReport("could not parse: " + ghCfg)
+}
+
+func TestJSONCCommentBeforeMemberRoundTrip(t *testing.T) {
+	f := newFx(t)
+	const in = "{\n  /* c */ \"a\": 1\n}\n"
+	f.wantMerge(zedSet, zedSetFr, in, "{\"b\": 2}\n", "", "{\n  /* c */ \"a\": 1,\n  \"b\": 2\n}\n")
+	f.write(zedSetFr, "{}\n")
+	f.sync()
+	f.assertFile(zedSet, in)
+}
+
+func TestBlankFileRoundTrip(t *testing.T) {
+	for _, in := range []string{"", "\n  \n"} {
+		f := newFx(t)
+		f.write(zedSet, in)
+		f.write(zedSetFr, "{\"b\": 2}\n")
+		f.sync()
+		if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+			t.Fatal(err)
+		}
+		f.assertFile(zedSet, in)
+	}
+}
+
+func TestSyncFailsOnAnUnreadableFragment(t *testing.T) {
+	f := newFx(t)
+	if err := os.MkdirAll(f.path(starshipFr), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Sync(context.Background(), f.env()); err == nil {
+		t.Error("Sync ignored a fragment it could not read")
+	}
+}
+
+func TestTeardownSkipsTargetsWithoutRecords(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "a = = 1\n")
+	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false}}}`, starship))
+	if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.state().Reports) != 0 {
+		t.Errorf("reports = %q, want none", f.state().Reports)
+	}
 }

@@ -215,12 +215,15 @@ func (jsoncC) add(data []byte, l leaf) ([]byte, string, error) {
 		return nil, "", err
 	}
 	br := lineBreak(data)
-	if d.root == nil {
-		d.root = &hujson.Value{}
-		*d.root, _ = hujson.Parse([]byte("{" + br + "}" + br))
-		d.body = d.root.Pack()
+	parts, created := ptrParts(l.ptr), ""
+	if d.root == nil { // the object goes after the blank bytes, so prune can restore them
+		d.body = append(d.body, "{"+br+"}"+br...)
+		root, err := hujson.Parse(d.body)
+		if err != nil {
+			return nil, "", err
+		}
+		d.root, created = &root, rootPtr
 	}
-	parts := ptrParts(l.ptr)
 	host, depth := d.root, 0
 	for ; depth < len(parts)-1; depth++ {
 		o := host.Value.(*hujson.Object)
@@ -229,12 +232,15 @@ func (jsoncC) add(data []byte, l leaf) ([]byte, string, error) {
 			break
 		}
 		if _, ok := o.Members[i].Value.Value.(*hujson.Object); !ok {
-			return nil, "", errors.New("jsonc: cannot add under a value: " + ptrOf(parts[:depth+1]))
+			return nil, "", errClash
 		}
 		host = &o.Members[i].Value
 	}
 	err = addMember(host, d.body, parts[depth:], l.raw, br)
-	return d.pack(), createdAt(parts, depth), err
+	if created == "" {
+		created = createdAt(parts, depth)
+	}
+	return d.pack(), created, err
 }
 
 // addMember appends the chain (missing objects, then the key) as a member of
@@ -249,13 +255,13 @@ func addMember(host *hujson.Value, body []byte, chain []string, raw, br string) 
 		lead := string(last.Name.BeforeExtra)
 		multi, trailing = strings.Contains(lead, "\n"), last.Value.AfterExtra != nil
 		ind = lead[strings.LastIndex(lead, "\n")+1:]
+		ind = ind[:len(ind)-len(strings.TrimLeft(ind, " \t"))]
 		if multi {
 			before = br + ind
 		}
 	} else if multi {
 		ind += "  "
 		before = br + ind
-		o.AfterExtra = hujson.Extra(br + ind[:len(ind)-2])
 	}
 	val, err := jsonRaw(jsonNest(chain, raw, ind, multi, br))
 	if err != nil {
@@ -277,6 +283,12 @@ func (j jsoncC) prune(data []byte, ptr string) ([]byte, error) {
 	d, err := parseJSONC(data)
 	if err != nil {
 		return nil, err
+	}
+	if ptr == "" { // the object add made in a blank file
+		if o := d.root.Value.(*hujson.Object); len(o.Members) == 0 {
+			return append(slices.Clone(d.bom), d.body[:d.root.StartOffset]...), nil
+		}
+		return data, nil
 	}
 	if o, i := d.member(ptr); o != nil {
 		if sub, ok := o.Members[i].Value.Value.(*hujson.Object); ok && len(sub.Members) == 0 {

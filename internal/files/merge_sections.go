@@ -28,8 +28,9 @@ type secTable struct {
 type secDoc struct {
 	leaves   []secLeaf
 	tables   map[string]*secTable
-	rootEnd  int // end of the last top-level entry; -1 when there is none
-	firstHdr int // start of the first header line; the file's length when none
+	rootEnd  int      // end of the last top-level entry; -1 when there is none
+	firstHdr int      // start of the first header line; the file's length when none
+	arrays   []string // arrays of tables, which are not merged
 	data     []byte
 }
 
@@ -156,6 +157,9 @@ func (s sectioned) add(data []byte, l leaf) ([]byte, string, error) {
 	}
 	parts := ptrParts(l.ptr)
 	table, name := parts[:len(parts)-1], parts[len(parts)-1]
+	if underAny(d.arrays, ptrOf(table)) {
+		return nil, "", errClash
+	}
 	br := lineBreak(data)
 	line := s.key(name) + " = " + l.raw + br
 	at := -1
@@ -172,8 +176,8 @@ func (s sectioned) add(data []byte, l leaf) ([]byte, string, error) {
 	if at < 0 {
 		at, created = len(data), ptrOf(table)
 		line = s.header(table) + br + line
-		if len(data) > 0 && !bytes.HasSuffix(data, []byte("\n\n")) && !bytes.HasSuffix(data, []byte("\n\r\n")) {
-			line = br + line // the blank line
+		if len(data) > 0 {
+			line = br + line // the blank line prune takes away again
 		}
 	}
 	return splice(data, at, at, tailText(data, at, line, br)), created, nil
@@ -247,6 +251,7 @@ func scanTOML(data []byte) (*secDoc, error) {
 		}
 	}
 	s.b.closeTable(len(data))
+	s.b.doc.arrays = s.arrays
 	return s.b.doc, p.Error()
 }
 

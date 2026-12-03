@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"reflect"
 	"slices"
@@ -179,8 +180,11 @@ func (p *planner) planAWS() ([]edit, error) {
 // or fragment that does not parse is left as it is and reported.
 func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	frag, err := os.ReadFile(p.abs(sp.frag))
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil // no fragment, nothing to keep
+	}
+	if err != nil {
+		return nil, err
 	}
 	uf, err := readUser(p.home, sp.rel)
 	if errors.Is(err, errDangling) {

@@ -31,14 +31,25 @@ func scanBat(data []byte) []batLine {
 			}
 			ptr := "/" + esc(name)
 			if batRepeatable[name] {
-				first, _, _ := strings.Cut(strings.TrimSpace(arg), " ")
-				ptr += "/" + esc(strings.Trim(first, `"'`))
+				ptr += "/" + esc(firstArg(arg))
 			}
 			out = append(out, batLine{ptr, text, ls, le})
 		}
 		ls = le
 	}
 	return out
+}
+
+// firstArg is a flag's first argument: a quoted one whole, else up to a space.
+func firstArg(arg string) string {
+	arg = strings.TrimSpace(arg)
+	if arg != "" && (arg[0] == '"' || arg[0] == '\'') {
+		if end := strings.IndexByte(arg[1:], arg[0]); end >= 0 {
+			return arg[1 : end+1]
+		}
+	}
+	first, _, _ := strings.Cut(arg, " ")
+	return first
 }
 
 func (batC) leaves(data []byte) ([]leaf, error) {

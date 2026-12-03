@@ -3,6 +3,7 @@ package files
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -133,10 +134,7 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 	if err != nil {
 		return merged{}, err
 	}
-	have := map[string]any{}
-	for _, l := range cur {
-		have[l.ptr] = l.val
-	}
+	have := leafValues(cur)
 	m := merged{data: data, keys: maps.Clone(keys), sections: slices.Clone(sections)}
 	if m.keys == nil {
 		m.keys = map[string]any{}
@@ -160,6 +158,8 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 		rec, recorded := keys[w.ptr]
 		v, there := have[w.ptr]
 		switch {
+		case !there && clash(have, w.ptr):
+			m.notes = append(m.notes, noteKept+w.ptr)
 		case !there && !recorded:
 			err = m.insert(c, w)
 		case !there:
@@ -180,7 +180,7 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 		}
 	}
 	if _, err := leavesOf(c, m.data); err != nil {
-		return merged{}, fmt.Errorf("the merge would leave an unparsable file: %w", err)
+		return merged{}, fmt.Errorf("the merge would leave an unparsable file: %v", err)
 	}
 	if len(m.keys) == 0 {
 		m.keys = nil
@@ -189,6 +189,17 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 		m.sections = nil
 	}
 	return m, nil
+}
+
+// clash is true when the file holds a container where ptr is a value, or a
+// value where ptr needs a container; such a key is the user's and left alone.
+func clash(have map[string]any, ptr string) bool {
+	for p, v := range have {
+		if strings.HasPrefix(p, ptr+"/") || strings.HasPrefix(ptr, p+"/") && !reflect.DeepEqual(v, map[string]any{}) {
+			return true
+		}
+	}
+	return false
 }
 
 // insert adds w to the file and records it.
@@ -291,3 +302,24 @@ func adopt(have, want []leaf) (keys map[string]any, notes []string) {
 }
 
 func firstLine(s string) string { return strings.SplitN(s, "\n", 2)[0] }
+
+func lineStart(data []byte, i int) int { return bytes.LastIndexByte(data[:i], '\n') + 1 }
+
+// createdAt is the outermost container add made when it walked depth levels
+// down parts, if it had to make any.
+func createdAt(parts []string, depth int) string {
+	if depth < len(parts)-1 {
+		return ptrOf(parts[:depth+1])
+	}
+	return ""
+}
+
+// mergeFailure is the report of a file that could not be merged: unreadable
+// (with the cause) or an edit that failed.
+func mergeFailure(rel string, err error) string {
+	var bad *parseError
+	if errors.As(err, &bad) {
+		return reportUnparsable + rel + " (" + firstLine(bad.Error()) + ")"
+	}
+	return reportMerge + rel + ": " + firstLine(err.Error())
+}

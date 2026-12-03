@@ -14,7 +14,11 @@ type awsSection struct {
 var iniHeader = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*(?:[#;].*)?$`)
 
 func iniKey(l string) (key, val string, ok bool) {
-	k, v, found := strings.Cut(l, "=")
+	at := strings.IndexAny(l, "=:")
+	k, v, found := l, "", at >= 0
+	if found {
+		k, v = l[:at], l[at+1:]
+	}
 	k = strings.TrimSpace(k)
 	if !found || k == "" || strings.HasPrefix(k, "#") || strings.HasPrefix(k, ";") || strings.HasPrefix(k, "[") {
 		return "", "", false

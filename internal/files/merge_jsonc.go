@@ -10,23 +10,15 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-// The JSONC codec reads JSON with comments and trailing commas through hujson.
-// An object is a container; scalars, arrays and an empty object are values.
-// Edits splice bytes and so keep the comments and the commas the file has.
-
-type jnode struct {
-	key, ptr string
-	ks       int // start of the key
-	vs, ve   int // value
-	val      any
-	obj      bool
-	members  []*jnode
-	comma    int // offset of the comma after this member, or -1
-}
+// The JSONC codec reads and edits JSON with comments and trailing commas through
+// hujson's syntax tree, which packs back to the same bytes except where an edit
+// touched it. An object is a container; scalars, arrays and an empty object are
+// values. A repeated key at any depth makes the file unparsable.
 
 type jdoc struct {
-	root *jnode // nil for a blank file
-	data []byte
+	root *hujson.Value // nil for a blank file
+	bom  []byte
+	body []byte
 }
 
 type jsoncC struct{}
@@ -36,90 +28,110 @@ var jsoncCodec jsoncC
 var utf8BOM = []byte("\xef\xbb\xbf")
 
 func parseJSONC(data []byte) (*jdoc, error) {
-	d := &jdoc{data: data}
-	off := 0
-	if bytes.HasPrefix(data, utf8BOM) {
-		off = len(utf8BOM)
-	}
-	if len(bytes.TrimSpace(data[off:])) == 0 {
+	d := &jdoc{body: bytes.TrimPrefix(data, utf8BOM)}
+	d.bom = data[:len(data)-len(d.body)]
+	if blankBytes(d.body) {
 		return d, nil
 	}
-	v, err := hujson.Parse(data[off:])
+	v, err := hujson.Parse(d.body)
 	if err != nil {
 		return nil, err
 	}
 	if _, ok := v.Value.(*hujson.Object); !ok {
 		return nil, errors.New("jsonc: not an object")
 	}
-	d.root, err = jnodeOf(data, off, &v, "")
-	return d, err
+	d.root = &v
+	return d, checkJSONKeys(v)
 }
 
-// jnodeOf converts a hujson value; off is the offset hujson counts from.
-func jnodeOf(data []byte, off int, v *hujson.Value, ptr string) (*jnode, error) {
-	n := &jnode{ptr: ptr, vs: off + v.StartOffset, ve: off + v.EndOffset, comma: -1}
-	obj, ok := v.Value.(*hujson.Object)
-	if !ok {
-		c := v.Clone()
-		c.Standardize()
-		return n, json.Unmarshal(c.Pack(), &n.val)
-	}
-	n.obj = true
-	for i := range obj.Members {
-		m := &obj.Members[i]
-		var key string
-		if err := json.Unmarshal(m.Name.Value.(hujson.Literal), &key); err != nil {
-			return nil, err
-		}
-		child, err := jnodeOf(data, off, &m.Value, ptr+"/"+esc(key))
-		if err != nil {
-			return nil, err
-		}
-		child.key, child.ks = key, off+m.Name.StartOffset
-		if at := child.ve + len(m.Value.AfterExtra); at < len(data) && data[at] == ',' {
-			child.comma = at
-		}
-		n.members = append(n.members, child)
-	}
-	if len(n.members) == 0 {
-		n.val = map[string]any{}
-	}
-	return n, nil
+func blankBytes(b []byte) bool { return len(bytes.TrimSpace(b)) == 0 }
+
+func (d *jdoc) pack() []byte { return append(slices.Clone(d.bom), d.root.Pack()...) }
+
+func jsonKey(m hujson.ObjectMember) string {
+	var key string
+	json.Unmarshal(m.Name.Value.(hujson.Literal), &key)
+	return key
 }
 
-// locate finds a value and the object it is a member of.
-func (d *jdoc) locate(ptr string) (n, parent *jnode, idx int) {
-	for c := d.root; c != nil && len(c.members) > 0; {
-		i := slices.IndexFunc(c.members, func(m *jnode) bool { return m.ptr == ptr || strings.HasPrefix(ptr, m.ptr+"/") })
-		if i < 0 {
-			return nil, nil, 0
+// checkJSONKeys rejects a repeated key in any object, at any depth.
+func checkJSONKeys(v hujson.Value) error {
+	var err error
+	for x := range v.All() {
+		if o, ok := x.Value.(*hujson.Object); ok {
+			seen := map[string]bool{}
+			for _, m := range o.Members {
+				if k := jsonKey(m); seen[k] {
+					err = errors.New("jsonc: repeated key " + k)
+				} else {
+					seen[k] = true
+				}
+			}
 		}
-		if c.members[i].ptr == ptr {
-			return c.members[i], c, i
-		}
-		c = c.members[i]
 	}
-	return nil, nil, 0
+	return err
 }
 
-func (jsoncC) leaves(data []byte) ([]leaf, error) {
+func jsonDecode(v hujson.Value) (out any, err error) {
+	c := hujson.Value{Value: v.Value}.Clone()
+	c.Standardize()
+	return out, json.Unmarshal(c.Pack(), &out)
+}
+
+func (jsoncC) leaves(data []byte) (out []leaf, err error) {
 	d, err := parseJSONC(data)
 	if err != nil || d.root == nil {
 		return nil, err
 	}
-	var out []leaf
-	var walk func(ms []*jnode)
-	walk = func(ms []*jnode) {
-		for _, m := range ms {
-			if len(m.members) > 0 {
-				walk(m.members)
-			} else {
-				out = append(out, leaf{ptr: m.ptr, val: norm(m.val), raw: string(data[m.vs:m.ve])})
+	var walk func(o *hujson.Object, ptr string) error
+	walk = func(o *hujson.Object, ptr string) error {
+		for _, m := range o.Members {
+			p := ptr + "/" + esc(jsonKey(m))
+			if sub, ok := m.Value.Value.(*hujson.Object); ok && len(sub.Members) > 0 {
+				if err := walk(sub, p); err != nil {
+					return err
+				}
+				continue
 			}
+			val, err := jsonDecode(m.Value)
+			if err != nil {
+				return err
+			}
+			out = append(out, leaf{ptr: p, val: norm(val), raw: string(hujson.Value{Value: m.Value.Value}.Pack())})
 		}
+		return nil
 	}
-	walk(d.root.members)
-	return out, nil
+	return out, walk(d.root.Value.(*hujson.Object), "")
+}
+
+// member finds the member at ptr, a value and never a container, and the
+// object it is in.
+func (d *jdoc) member(ptr string) (*hujson.Object, int) {
+	if d.root == nil {
+		return nil, 0
+	}
+	o := d.root.Value.(*hujson.Object)
+	parts := ptrParts(ptr)
+	for i, part := range parts {
+		at := slices.IndexFunc(o.Members, func(m hujson.ObjectMember) bool { return jsonKey(m) == part })
+		if at < 0 {
+			return nil, 0
+		}
+		sub, isObj := o.Members[at].Value.Value.(*hujson.Object)
+		switch {
+		case i == len(parts)-1 && (!isObj || len(sub.Members) == 0):
+			return o, at
+		case !isObj || i == len(parts)-1:
+			return nil, 0
+		}
+		o = sub
+	}
+	return nil, 0
+}
+
+func jsonRaw(raw string) (hujson.ValueTrimmed, error) {
+	v, err := hujson.Parse([]byte(raw))
+	return v.Value, err
 }
 
 func (jsoncC) set(data []byte, l leaf) ([]byte, error) {
@@ -127,61 +139,74 @@ func (jsoncC) set(data []byte, l leaf) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	n, _, _ := d.locate(l.ptr)
-	if n == nil {
+	o, i := d.member(l.ptr)
+	if o == nil {
 		return nil, errors.New("no such key: " + l.ptr)
 	}
-	return splice(data, n.vs, n.ve, l.raw), nil
+	if o.Members[i].Value.Value, err = jsonRaw(l.raw); err != nil {
+		return nil, err
+	}
+	return d.pack(), nil
 }
 
-func lineStart(data []byte, i int) int { return bytes.LastIndexByte(data[:i], '\n') + 1 }
-
-func blankBytes(b []byte) bool { return len(bytes.TrimSpace(b)) == 0 }
+// commentsOf is what of an Extra is more than whitespace, without the layout
+// around it, so it can move to a neighbour when a member goes.
+func commentsOf(e hujson.Extra) string {
+	if e.IsStandard() {
+		return ""
+	}
+	return strings.TrimRight(string(e), " \t\r\n")
+}
 
 func (jsoncC) del(data []byte, ptr string) ([]byte, error) {
 	d, err := parseJSONC(data)
 	if err != nil {
 		return nil, err
 	}
-	m, parent, i := d.locate(ptr)
-	if m == nil {
+	o, i := d.member(ptr)
+	if o == nil {
 		return nil, errors.New("no such key: " + ptr)
 	}
-	ms, last := parent.members, i == len(parent.members)-1
-	end := m.ve
-	if m.comma >= 0 {
-		end = m.comma + 1
-	}
-	ls, le := lineStart(data, m.ks), lineEnd(data, end)
-	rest := bytes.TrimSpace(data[end:le])
+	keep := commentsOf(o.Members[i].Name.BeforeExtra)
+	trailing := o.Members[i].Value.AfterExtra != nil
 	switch {
-	case blankBytes(data[ls:m.ks]) && (len(rest) == 0 || bytes.HasPrefix(rest, []byte("//"))):
-		out := splice(data, ls, le, "")
-		if last && m.comma < 0 && i > 0 {
-			out = splice(out, ms[i-1].comma, ms[i-1].comma+1, "")
-		}
-		return out, nil
-	case !last:
-		return splice(data, m.ks, ms[i+1].ks, ""), nil
+	case i < len(o.Members)-1:
+		next := &o.Members[i+1].Name
+		next.BeforeExtra = hujson.Extra(keep + string(next.BeforeExtra))
 	case i > 0:
-		return splice(data, ms[i-1].comma, end, ""), nil
+		prev := &o.Members[i-1].Value
+		o.AfterExtra = hujson.Extra(keep + string(prev.AfterExtra) + string(o.AfterExtra))
+		prev.AfterExtra = nil
+		if trailing {
+			prev.AfterExtra = hujson.Extra{}
+		}
+	default:
+		o.AfterExtra = hujson.Extra(keep + string(o.AfterExtra))
 	}
-	return splice(data, m.ks, end, ""), nil
+	o.Members = slices.Delete(o.Members, i, i+1)
+	return d.pack(), nil
 }
 
-func jsonStr(s string) string { return string(hujson.String(s)) }
+func jsonStr(s string) hujson.Literal { return hujson.String(s) }
 
-// jsonMember renders `"names...": {... "key": raw}`, one nested object per
-// missing name, one line per member when multi.
-func jsonMember(names []string, key, raw, ind string, multi bool, br string) string {
-	if len(names) == 0 {
-		return jsonStr(key) + ": " + raw
+// jsonNest renders the value of the first name of a chain of missing objects,
+// raw at the bottom; one member per line when multi.
+func jsonNest(chain []string, raw, ind string, multi bool, br string) string {
+	if len(chain) == 1 {
+		return raw
 	}
-	inner := jsonMember(names[1:], key, raw, ind+"  ", multi, br)
+	in := ind + "  "
+	body := string(jsonStr(chain[1])) + ": " + jsonNest(chain[1:], raw, in, multi, br)
 	if multi {
-		return jsonStr(names[0]) + ": {" + br + ind + "  " + inner + br + ind + "}"
+		return "{" + br + in + body + br + ind + "}"
 	}
-	return jsonStr(names[0]) + ": {" + inner + "}"
+	return "{" + body + "}"
+}
+
+// indentAt is the indent of the line holding the offset.
+func indentAt(body []byte, at int) string {
+	line := body[bytes.LastIndexByte(body[:at], '\n')+1 : at]
+	return string(line[:len(line)-len(bytes.TrimLeft(line, " \t"))])
 }
 
 func (jsoncC) add(data []byte, l leaf) ([]byte, string, error) {
@@ -189,80 +214,62 @@ func (jsoncC) add(data []byte, l leaf) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	parts := ptrParts(l.ptr)
-	key, br := parts[len(parts)-1], lineBreak(data)
+	br := lineBreak(data)
 	if d.root == nil {
-		member := jsonMember(parts[:len(parts)-1], key, l.raw, "  ", true, br)
-		return splice(data, 0, len(data), "{"+br+"  "+member+br+"}"+br), created(parts, 0), nil
+		d.root = &hujson.Value{}
+		*d.root, _ = hujson.Parse([]byte("{" + br + "}" + br))
+		d.body = d.root.Pack()
 	}
-	c, depth := d.root, 0
+	parts := ptrParts(l.ptr)
+	host, depth := d.root, 0
 	for ; depth < len(parts)-1; depth++ {
-		i := slices.IndexFunc(c.members, func(m *jnode) bool { return m.key == parts[depth] })
+		o := host.Value.(*hujson.Object)
+		i := slices.IndexFunc(o.Members, func(m hujson.ObjectMember) bool { return jsonKey(m) == parts[depth] })
 		if i < 0 {
 			break
 		}
-		if !c.members[i].obj {
-			return nil, "", errors.New("jsonc: cannot add under a value: " + c.members[i].ptr)
+		if _, ok := o.Members[i].Value.Value.(*hujson.Object); !ok {
+			return nil, "", errors.New("jsonc: cannot add under a value: " + ptrOf(parts[:depth+1]))
 		}
-		c = c.members[i]
+		host = &o.Members[i].Value
 	}
-	names := parts[depth : len(parts)-1]
-	var out []byte
-	if len(c.members) == 0 {
-		out = fillObject(data, c, names, key, l.raw, br)
-	} else {
-		out = appendMember(data, c, names, key, l.raw, br)
-	}
-	return out, created(parts, depth), nil
+	err = addMember(host, d.body, parts[depth:], l.raw, br)
+	return d.pack(), createdAt(parts, depth), err
 }
 
-// fillObject puts the first member into an empty object, on its own line when
-// the object spans lines.
-func fillObject(data []byte, c *jnode, names []string, key, raw, br string) []byte {
-	ind := string(data[lineStart(data, c.vs):c.vs])
-	ind = ind[:len(ind)-len(strings.TrimLeft(ind, " \t"))]
-	text := "{" + jsonMember(names, key, raw, "", false, br) + "}"
-	if bytes.IndexByte(data[c.vs:c.ve], '\n') >= 0 {
-		text = "{" + br + ind + "  " + jsonMember(names, key, raw, ind+"  ", true, br) + br + ind + "}"
+// addMember appends the chain (missing objects, then the key) as a member of
+// the object in host: after the last member in its style and trailing comma, or
+// into an empty object.
+func addMember(host *hujson.Value, body []byte, chain []string, raw, br string) error {
+	o := host.Value.(*hujson.Object)
+	ind, multi, trailing := indentAt(body, host.StartOffset), strings.Contains(string(o.AfterExtra), "\n"), false
+	before := " "
+	if n := len(o.Members); n > 0 {
+		last := o.Members[n-1]
+		lead := string(last.Name.BeforeExtra)
+		multi, trailing = strings.Contains(lead, "\n"), last.Value.AfterExtra != nil
+		ind = lead[strings.LastIndex(lead, "\n")+1:]
+		if multi {
+			before = br + ind
+		}
+	} else if multi {
+		ind += "  "
+		before = br + ind
+		o.AfterExtra = hujson.Extra(br + ind[:len(ind)-2])
 	}
-	return splice(data, c.vs, c.ve, text)
-}
-
-// appendMember adds a member after the last one, on a new line when the last
-// member is alone on its line, keeping the object's trailing comma style.
-func appendMember(data []byte, c *jnode, names []string, key, raw, br string) []byte {
-	last := c.members[len(c.members)-1]
-	trailing := last.comma >= 0
-	after := last.ve
+	val, err := jsonRaw(jsonNest(chain, raw, ind, multi, br))
+	if err != nil {
+		return err
+	}
+	m := hujson.ObjectMember{Name: hujson.Value{BeforeExtra: hujson.Extra(before), Value: jsonStr(chain[0])}, Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: val}}
 	if trailing {
-		after = last.comma + 1
+		m.Value.AfterExtra = hujson.Extra{}
 	}
-	ls := lineStart(data, last.ks)
-	if nl := bytes.IndexByte(data[after:], '\n'); blankBytes(data[ls:last.ks]) && nl >= 0 && after+nl+1 <= c.ve {
-		ind := string(data[ls:last.ks])
-		text := ind + jsonMember(names, key, raw, ind, true, br)
-		if trailing {
-			text += ","
-		}
-		out := splice(data, after+nl+1, after+nl+1, text+br)
-		if !trailing {
-			out = splice(out, last.ve, last.ve, ",")
-		}
-		return out
+	if len(o.Members) == 0 && !multi {
+		m.Name.BeforeExtra = nil
 	}
-	member := jsonMember(names, key, raw, "", false, br)
-	if trailing {
-		return splice(data, after, after, " "+member+",")
-	}
-	return splice(data, last.ve, last.ve, ", "+member)
-}
-
-// created is the outermost container add made, when it made any.
-func created(parts []string, depth int) string {
-	if depth < len(parts)-1 {
-		return ptrOf(parts[:depth+1])
-	}
-	return ""
+	o.Members = append(o.Members, m)
+	return nil
 }
 
 // prune removes a container that has been emptied.
@@ -271,8 +278,10 @@ func (j jsoncC) prune(data []byte, ptr string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if n, _, _ := d.locate(ptr); n != nil && n.obj && len(n.members) == 0 {
-		return j.del(data, ptr)
+	if o, i := d.member(ptr); o != nil {
+		if sub, ok := o.Members[i].Value.Value.(*hujson.Object); ok && len(sub.Members) == 0 {
+			return j.del(data, ptr)
+		}
 	}
 	return data, nil
 }

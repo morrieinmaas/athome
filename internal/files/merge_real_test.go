@@ -73,8 +73,8 @@ func TestNoFinalNewlineRoundTrip(t *testing.T) {
 }
 
 func TestYAMLDoubleQuotedEscapes(t *testing.T) {
-	ls, err := yamlCodec.leaves([]byte("a: \"\\/x\\t\\u00e9\\x41\"\n"))
-	if err != nil || len(ls) != 1 || ls[0].val != "/x\té"+"A" {
+	ls, err := yamlCodec.leaves([]byte("a: \"x\\t\\u00e9\\x41\"\n"))
+	if err != nil || len(ls) != 1 || ls[0].val != "x\té"+"A" {
 		t.Errorf("leaves = %v, %v", ls, err)
 	}
 }

@@ -34,19 +34,21 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 - Recorded but deleted by the user: stays deleted; reported `removed by you: <pointer>`.
 - Recorded, still at its recorded value, and no longer desired: removed, and its record dropped.
 - Present but never recorded: never touched. A value the user changed before the upgrade is not recorded either, so its `kept your value: <pointer>` appears on the first sync only.
-- A file in which one pointer appears twice (a repeated key) is unparsable.
+- A file in which one pointer appears twice, or an object or map holds a repeated key at any depth, is unparsable; the check is part of each codec's parse.
+- Type clash: where the user has a container and athome wants a value (or the reverse), the key is reported `kept your value: <pointer>` and nothing is touched; edits act only on a value at the exact pointer, never on a container.
+- A failed teardown of a file reports it and keeps that file's state entry.
 - A report names the file after the pointer, e.g. `kept your value: /add_newline (.config/starship.toml)`; `could not parse: <path>` is followed by the cause in brackets, and a failed edit reports `could not merge: <path>: <cause>`.
 - The file is backed up (A1's run folder) before athome's first edit of it.
 - An unparsable target is left untouched; reported `could not parse: <path>`; sync exits 0.
 
 ### Edits are byte splices
 
-- athome never re-serialises a file; it splices bytes at positions the parser reports.
+- athome never re-serialises a file; it splices bytes at positions the parser reports, except JSONC, which is edited through hujson's syntax tree (it packs back to the same bytes where nothing changed).
 - Parser per format:
   - TOML: `github.com/pelletier/go-toml/v2` (`unstable` parser for positions, the decoder for values);
   - JSONC: `github.com/tailscale/hujson` (comments and trailing commas kept);
   - INI: a line scanner;
-  - YAML: a line scanner for scalar keys in maps; a list is one value, replaced whole; no other YAML shape is merged.
+  - YAML: `gopkg.in/yaml.v3` for validation, values and node positions; a list or flow collection is one value, replaced whole; no other YAML shape is merged. Anchors, aliases, tags, merge keys and any repeated key at any depth make the file unparsable. A double-quoted escape yaml.v3 rejects (`\/`) makes the file unparsable.
 - Insertion points:
   - a top-level TOML key or INI key goes before the first table or section;
   - a key of a table or section goes after that table's last key line;

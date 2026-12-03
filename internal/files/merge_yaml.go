@@ -2,323 +2,247 @@ package files
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
+	"io"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"gopkg.in/yaml.v3"
 )
 
-// The YAML codec merges maps of scalars and block lists. A list is one value.
-// Anything else (anchors, multiple documents, flow maps at the top, tabs) is
-// reported as unparsable and left alone.
+// The YAML codec merges maps of scalars and block lists through yaml.v3, which
+// reads the values and says where each node starts; edits splice bytes at
+// those positions. A list or a flow collection is one value. Anchors, aliases,
+// tags, merge keys and a repeated key at any depth make the file unparsable.
 
-type yline struct {
-	ls, le, indent int
-	text           string // after the indent, without the line ending
+// yent is one value: a scalar, a list or a flow collection.
+type yent struct {
+	leaf
+	vs, ve, ls, le int
+	list           bool // a block list
+	itemIndent     int
 }
 
-// ynode is one map entry: its lines, and its value.
-type ynode struct {
-	key, ptr string
-	ls, le   int // the entry: from its key line to the last line of its content
-	vs, ve   int // the value: a scalar's text, or a list's item lines
-	val      any
-	kids     []*ynode // a map
-	list     bool
-	indent   int // of the key line
-}
+// ycont is a block map that new keys can be added to.
+type ycont struct{ indent, end int }
 
 type ydoc struct {
-	nodes  []*ynode
-	indent int
-	data   []byte
+	data  []byte
+	lines []int // offset of each line
+	ents  []yent
+	conts map[string]ycont
+	err   error
 }
 
 type yamlC struct{}
 
 var yamlCodec yamlC
 
-func yamlLines(data []byte) ([]yline, error) {
-	var out []yline
-	for ls := 0; ls < len(data); {
-		le := lineEnd(data, ls)
-		raw := strings.TrimRight(string(data[ls:le]), "\r\n")
-		t := strings.TrimLeft(raw, " ")
-		switch {
-		case strings.HasPrefix(t, "\t"), t == "---", t == "...":
-			return nil, errors.New("yaml: unsupported syntax")
-		case t != "" && !strings.HasPrefix(t, "#"):
-			out = append(out, yline{ls, le, len(raw) - len(t), strings.TrimRight(t, " \t")})
-		}
-		ls = le
-	}
-	return out, nil
-}
-
 func parseYAML(data []byte) (*ydoc, error) {
-	lines, err := yamlLines(data)
-	if err != nil || len(lines) == 0 {
-		return &ydoc{data: data}, err
-	}
-	nodes, next, err := parseYMap(data, lines, 0, lines[0].indent, "")
-	if err == nil && next < len(lines) {
-		err = errors.New("yaml: bad indentation")
-	}
-	return &ydoc{nodes: nodes, indent: lines[0].indent, data: data}, err
-}
-
-func isItem(text string) bool { return text == "-" || strings.HasPrefix(text, "- ") }
-
-// splitKey splits "key: value" into the key and the offset just past the colon.
-func splitKey(text string) (key string, after int, ok bool) {
-	if text != "" && (text[0] == '"' || text[0] == '\'') {
-		end := strings.IndexByte(text[1:], text[0])
-		if end < 0 || end+2 >= len(text) || text[end+2] != ':' {
-			return "", 0, false
+	d := &ydoc{data: data, conts: map[string]ycont{"": {end: len(data)}}, lines: []int{0}}
+	for i, c := range data {
+		if c == '\n' {
+			d.lines = append(d.lines, i+1)
 		}
-		return text[1 : end+1], end + 3, true
 	}
-	i := strings.Index(text, ": ")
-	if i < 0 && strings.HasSuffix(text, ":") {
-		i = len(text) - 1
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		if err == io.EOF {
+			return d, nil
+		}
+		return nil, err
 	}
-	if i <= 0 {
-		return "", 0, false
+	if err := dec.Decode(&yaml.Node{}); err != io.EOF {
+		return nil, errors.New("yaml: more than one document")
 	}
-	return text[:i], i + 1, true
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode || root.Style&yaml.FlowStyle != 0 {
+		return nil, errors.New("yaml: not a block map")
+	}
+	if err := checkYAML(root); err != nil {
+		return nil, err
+	}
+	d.conts[""] = ycont{indent: root.Content[0].Column - 1, end: len(data)}
+	d.mapping(root, "")
+	return d, d.err
 }
 
-// stripComment drops a trailing " # comment" outside quotes, and trailing space.
-func stripComment(s string) string {
-	var q byte
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case q != 0:
-			if c == '\\' && q == '"' {
-				i++
-			} else if c == q {
-				q = 0
+// checkYAML rejects what is not merged: aliases, anchors, tags, merge keys and
+// a key repeated in any map.
+func checkYAML(n *yaml.Node) error {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" || n.Style&yaml.TaggedStyle != 0 {
+		return errors.New("yaml: anchors, aliases and tags are not supported")
+	}
+	seen := map[string]bool{}
+	for i, c := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 {
+			if c.Kind != yaml.ScalarNode || c.Value == "<<" || seen[c.Value] {
+				return errors.New("yaml: repeated, merge or complex key " + c.Value)
 			}
-		case (c == '"' || c == '\'') && (i == 0 || s[i-1] == ' '):
-			q = c
-		case c == '#' && (i == 0 || s[i-1] == ' ' || s[i-1] == '\t'):
-			return strings.TrimRight(s[:i], " \t")
+			seen[c.Value] = true
 		}
-	}
-	return strings.TrimRight(s, " \t")
-}
-
-func yamlScalar(s string) any {
-	switch {
-	case s == "" || s == "~" || s == "null":
-		return nil
-	case s == "true":
-		return true
-	case s == "false":
-		return false
-	case len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"':
-		return yamlDoubleQuoted(s[1 : len(s)-1])
-	case len(s) >= 2 && s[0] == '\'' && s[len(s)-1] == '\'':
-		return strings.ReplaceAll(s[1:len(s)-1], "''", "'")
-	}
-	if f, err := strconv.ParseFloat(s, 64); err == nil {
-		return f
-	}
-	var v any
-	if (s[0] == '[' || s[0] == '{') && json.Unmarshal([]byte(s), &v) == nil {
-		return v
-	}
-	return s
-}
-
-var yamlEscapes = map[byte]string{'0': "\x00", 'a': "\a", 'b': "\b", 't': "\t", '\t': "\t", 'n': "\n", 'v': "\v", 'f': "\f",
-	'r': "\r", 'e': "\x1b", ' ': " ", '"': "\"", '/': "/", '\\': "\\", 'N': "\u0085", '_': "\u00a0", 'L': "\u2028", 'P': "\u2029"}
-
-// yamlDoubleQuoted decodes the escapes of a YAML double-quoted scalar.
-func yamlDoubleQuoted(s string) string {
-	var sb strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] != '\\' || i+1 >= len(s) {
-			sb.WriteByte(s[i])
-			continue
-		}
-		i++
-		if r, ok := yamlEscapes[s[i]]; ok {
-			sb.WriteString(r)
-			continue
-		}
-		width := map[byte]int{'x': 2, 'u': 4, 'U': 8}[s[i]]
-		if n, err := strconv.ParseUint(s[i+1:min(i+1+width, len(s))], 16, 32); width > 0 && err == nil {
-			sb.WriteRune(rune(n))
-			i += width
-		} else {
-			sb.WriteString(s[i-1 : i+1])
-		}
-	}
-	return sb.String()
-}
-
-// yamlAdvanced is syntax this codec does not merge: anchors, aliases, tags and
-// merge keys.
-func yamlAdvanced(key, value string) bool {
-	return key == "<<" || value != "" && strings.ContainsRune("&*!", rune(value[0]))
-}
-
-func parseYMap(data []byte, lines []yline, i, indent int, parent string) (nodes []*ynode, next int, err error) {
-	for i < len(lines) && lines[i].indent == indent {
-		n, err := parseYEntry(data, lines, &i, parent)
-		if err != nil {
-			return nil, 0, err
-		}
-		nodes = append(nodes, n)
-	}
-	if i < len(lines) && lines[i].indent > indent {
-		return nil, 0, errors.New("yaml: bad indentation")
-	}
-	return nodes, i, nil
-}
-
-// parseYEntry reads the key at lines[*i] and its value, a scalar or a block.
-func parseYEntry(data []byte, lines []yline, i *int, parent string) (*ynode, error) {
-	ln := lines[*i]
-	key, after, ok := splitKey(ln.text)
-	if !ok {
-		return nil, errors.New("yaml: not a key: " + ln.text)
-	}
-	n := &ynode{key: key, ptr: parent + "/" + esc(key), ls: ln.ls, le: ln.le, indent: ln.indent}
-	rest := strings.TrimLeft(ln.text[after:], " ")
-	text := stripComment(rest)
-	if yamlAdvanced(key, text) {
-		return nil, errors.New("yaml: anchors, aliases, tags and merge keys are not supported")
-	}
-	n.vs = ln.ls + ln.indent + len(ln.text) - len(rest)
-	n.ve = n.vs
-	*i++
-	switch {
-	case text == "":
-		n.vs = ln.ls + ln.indent + after
-		n.ve = n.vs
-		return n, parseYBlock(data, lines, i, n)
-	case text[0] == '|' || text[0] == '>':
-		for *i < len(lines) && lines[*i].indent > ln.indent {
-			n.le = lines[*i].le
-			*i++
-		}
-		n.ve = trimRight(data, n.le)
-		n.val = string(data[n.vs:n.ve])
-	default:
-		n.ve = n.vs + len(text)
-		n.val = yamlScalar(text)
-	}
-	return n, nil
-}
-
-// parseYBlock reads what follows a key with no value on its line: a list, a
-// map, or nothing (a null).
-func parseYBlock(data []byte, lines []yline, i *int, n *ynode) (err error) {
-	if *i >= len(lines) {
-		return nil
-	}
-	next := lines[*i]
-	switch {
-	case isItem(next.text) && next.indent >= n.indent:
-		return parseYList(data, lines, i, n)
-	case next.indent > n.indent:
-		if n.kids, *i, err = parseYMap(data, lines, *i, next.indent, n.ptr); err == nil {
-			n.le = n.kids[len(n.kids)-1].le
-		}
-	}
-	return err
-}
-
-// parseYList reads the block list at lines[*i] into n.
-func parseYList(data []byte, lines []yline, i *int, n *ynode) error {
-	indent := lines[*i].indent
-	n.list, n.vs, n.val = true, lines[*i].ls, []any{}
-	for *i < len(lines) && lines[*i].indent == indent && isItem(lines[*i].text) {
-		ln := lines[*i]
-		rest := strings.TrimLeft(strings.TrimPrefix(ln.text, "-"), " ")
-		sub := []yline{{ln.ls, ln.le, indent + len(ln.text) - len(rest), rest}}
-		for *i++; *i < len(lines) && lines[*i].indent > indent; *i++ {
-			sub = append(sub, lines[*i])
-		}
-		v, err := yamlItem(data, sub)
-		if err != nil {
+		if err := checkYAML(c); err != nil {
 			return err
 		}
-		n.val = append(n.val.([]any), v)
-		n.le, n.ve = sub[len(sub)-1].le, sub[len(sub)-1].le
 	}
 	return nil
 }
 
-// yamlItem is the value of one list item: a scalar or a map of scalars.
-func yamlItem(data []byte, sub []yline) (any, error) {
-	first := sub[0]
-	if first.text == "" && len(sub) > 1 {
-		first, sub = sub[1], sub[1:]
+// off is the byte offset of a node's first character.
+func (d *ydoc) off(n *yaml.Node) int {
+	i := d.lines[n.Line-1]
+	for c := 1; c < n.Column; c++ {
+		_, w := utf8.DecodeRune(d.data[i:])
+		i += w
 	}
-	if _, _, isKey := splitKey(first.text); !isKey {
-		if len(sub) > 1 || isItem(first.text) {
-			return nil, errors.New("yaml: unsupported list item")
-		}
-		text := stripComment(first.text)
-		if yamlAdvanced("", text) {
-			return nil, errors.New("yaml: anchors, aliases and tags are not supported")
-		}
-		return yamlScalar(text), nil
-	}
-	kids, next, err := parseYMap(data, sub, 0, first.indent, "")
-	if err == nil && next < len(sub) {
-		err = errors.New("yaml: bad list item")
-	}
-	return yValue(kids), err
+	return i
 }
 
-func yValue(kids []*ynode) map[string]any {
-	m := map[string]any{}
-	for _, k := range kids {
-		if k.kids != nil {
-			m[k.key] = yValue(k.kids)
-		} else {
-			m[k.key] = k.val
-		}
-	}
-	return m
+func emptyNull(n *yaml.Node) bool {
+	return n.Kind == yaml.ScalarNode && n.Tag == "!!null" && n.Value == ""
 }
 
-func (d *ydoc) find(ptr string) *ynode {
-	var walk func(ns []*ynode) *ynode
-	walk = func(ns []*ynode) *ynode {
-		for _, n := range ns {
-			if n.ptr == ptr {
-				return n
-			}
-			if strings.HasPrefix(ptr, n.ptr+"/") {
-				return walk(n.kids)
-			}
+// mapping reads the entries of a block map.
+func (d *ydoc) mapping(m *yaml.Node, ptr string) {
+	for i := 0; i < len(m.Content); i += 2 {
+		k, v := m.Content[i], m.Content[i+1]
+		p := ptr + "/" + esc(k.Value)
+		ind := k.Column - 1
+		if v.Kind == yaml.MappingNode && v.Style&yaml.FlowStyle == 0 && len(v.Content) > 0 {
+			d.conts[p] = ycont{indent: v.Content[0].Column - 1, end: lineEnd(d.data, d.endOf(v, ind))}
+			d.mapping(v, p)
+			continue
 		}
-		return nil
+		e := yent{leaf: leaf{ptr: p}, ls: d.lines[k.Line-1], list: v.Kind == yaml.SequenceNode && v.Style&yaml.FlowStyle == 0}
+		switch {
+		case emptyNull(v):
+			e.vs = d.colon(k)
+			e.ve = e.vs
+		case e.list:
+			e.vs, e.ve, e.itemIndent = d.lines[v.Line-1], lineEnd(d.data, d.endOf(v, ind)), v.Column-1
+		default:
+			e.vs = d.off(v)
+			e.ve = d.endOf(v, ind)
+		}
+		e.le = e.ve
+		if !e.list {
+			e.le = lineEnd(d.data, e.ve)
+		}
+		val, err := yamlValue(v)
+		if d.err == nil {
+			d.err = err
+		}
+		e.val, e.raw = norm(val), string(d.data[e.vs:e.ve])
+		d.ents = append(d.ents, e)
 	}
-	return walk(d.nodes)
 }
 
-func (d *ydoc) leaves() []leaf {
-	var out []leaf
-	var walk func(ns []*ynode)
-	walk = func(ns []*ynode) {
-		for _, n := range ns {
-			if n.kids != nil {
-				walk(n.kids)
-				continue
+// yamlValue decodes a node; a NaN or infinity, which JSON cannot hold, is its text.
+func yamlValue(n *yaml.Node) (any, error) {
+	var v any
+	err := n.Decode(&v)
+	if f, ok := v.(float64); ok && (math.IsNaN(f) || math.IsInf(f, 0)) {
+		return n.Value, err
+	}
+	return v, err
+}
+
+// colon is the offset just past the colon after a key.
+func (d *ydoc) colon(k *yaml.Node) int {
+	i := d.endOf(k, 0)
+	for i < len(d.data) && d.data[i] == ' ' {
+		i++
+	}
+	if i >= len(d.data) || d.data[i] != ':' {
+		d.err = errors.New("yaml: colon not found")
+	}
+	return i + 1
+}
+
+// endOf is the offset just past a node, before any comment. ind is the indent
+// of the key that holds a block scalar.
+func (d *ydoc) endOf(n *yaml.Node, ind int) int {
+	s := d.off(n)
+	switch {
+	case n.Kind == yaml.SequenceNode && n.Style&yaml.FlowStyle == 0:
+		return d.endOf(n.Content[len(n.Content)-1], n.Column-1)
+	case n.Kind == yaml.MappingNode && n.Style&yaml.FlowStyle == 0:
+		k, v := n.Content[len(n.Content)-2], n.Content[len(n.Content)-1]
+		if emptyNull(v) {
+			return d.colon(k)
+		}
+		return d.endOf(v, k.Column-1)
+	case n.Kind != yaml.ScalarNode:
+		return d.flowEnd(s)
+	case n.Style&yaml.DoubleQuotedStyle != 0:
+		i := s + 1
+		for ; i < len(d.data) && d.data[i] != '"'; i++ {
+			if d.data[i] == '\\' {
+				i++
 			}
-			raw := string(d.data[n.vs:n.ve])
-			out = append(out, leaf{ptr: n.ptr, val: norm(n.val), raw: raw})
+		}
+		return i + 1
+	case n.Style&yaml.SingleQuotedStyle != 0:
+		i := s + 1
+		for ; i < len(d.data); i++ {
+			if d.data[i] == '\'' {
+				if i+1 >= len(d.data) || d.data[i+1] != '\'' {
+					break
+				}
+				i++
+			}
+		}
+		return i + 1
+	case n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0:
+		return d.blockEnd(s, ind)
+	}
+	if !bytes.HasPrefix(d.data[s:], []byte(n.Value)) {
+		d.err = errors.New("yaml: multi-line plain scalar")
+	}
+	return s + len(n.Value)
+}
+
+// blockEnd is the end of a block scalar's last content line.
+func (d *ydoc) blockEnd(s, ind int) int {
+	end := trimRight(d.data, lineEnd(d.data, s)-1)
+	for at := lineEnd(d.data, s); at < len(d.data); at = lineEnd(d.data, at) {
+		line := bytes.TrimRight(d.data[at:lineEnd(d.data, at)], "\r\n")
+		if len(bytes.TrimLeft(line, " ")) == 0 {
+			continue
+		}
+		if len(line)-len(bytes.TrimLeft(line, " ")) <= ind {
+			break
+		}
+		end = at + len(line)
+	}
+	return end
+}
+
+// flowEnd is the offset just past the flow collection starting at i.
+func (d *ydoc) flowEnd(i int) int {
+	depth := 0
+	for ; i < len(d.data); i++ {
+		switch c := d.data[i]; c {
+		case '[', '{':
+			depth++
+		case ']', '}':
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		case '"', '\'':
+			for i++; i < len(d.data) && d.data[i] != c; i++ {
+				if c == '"' && d.data[i] == '\\' {
+					i++
+				}
+			}
 		}
 	}
-	walk(d.nodes)
-	return out
+	d.err = errors.New("yaml: unterminated flow collection")
+	return i
 }
 
 func (yamlC) leaves(data []byte) ([]leaf, error) {
@@ -326,10 +250,26 @@ func (yamlC) leaves(data []byte) ([]leaf, error) {
 	if err != nil {
 		return nil, err
 	}
-	return d.leaves(), nil
+	out := make([]leaf, len(d.ents))
+	for i, e := range d.ents {
+		out[i] = e.leaf
+	}
+	return out, nil
 }
 
-func blockList(raw string) bool { return isItem(strings.TrimSpace(raw)) }
+func (d *ydoc) find(ptr string) *yent {
+	for i := range d.ents {
+		if d.ents[i].ptr == ptr {
+			return &d.ents[i]
+		}
+	}
+	return nil
+}
+
+func blockList(raw string) bool {
+	t := strings.TrimSpace(raw)
+	return t == "-" || strings.HasPrefix(t, "- ")
+}
 
 // reindent puts a block of lines at an indent, keeping their relative indent.
 func reindent(raw string, to int, br string) string {
@@ -359,16 +299,19 @@ func yamlKey(k string) string {
 	return strconv.Quote(k)
 }
 
-// entry is the lines of one key at an indent.
-func yamlEntry(key string, l leaf, indent int, br string) string {
+// yamlEntry is the lines of one key at an indent. A value that spans lines and
+// is not a list (a block scalar) is not written.
+func yamlEntry(key string, l leaf, indent int, br string) (string, error) {
 	pad := strings.Repeat(" ", indent) + yamlKey(key) + ":"
 	switch {
 	case blockList(l.raw):
-		return pad + br + reindent(l.raw, indent+2, br)
+		return pad + br + reindent(l.raw, indent+2, br), nil
+	case strings.Contains(l.raw, "\n"):
+		return "", errors.New("yaml: cannot write a multi-line value: " + l.ptr)
 	case l.raw == "":
-		return pad + br
+		return pad + br, nil
 	}
-	return pad + " " + l.raw + br
+	return pad + " " + l.raw + br, nil
 }
 
 func (y yamlC) set(data []byte, l leaf) ([]byte, error) {
@@ -376,29 +319,25 @@ func (y yamlC) set(data []byte, l leaf) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := d.find(l.ptr)
+	e := d.find(l.ptr)
 	switch {
-	case n == nil:
+	case e == nil:
 		return nil, errors.New("no such key: " + l.ptr)
-	case n.list != blockList(l.raw):
+	case e.list != blockList(l.raw):
 		out, err := y.del(data, l.ptr)
 		if err != nil {
 			return nil, err
 		}
 		out, _, err = y.add(out, l)
 		return out, err
-	case n.list:
-		return splice(data, n.vs, n.ve, reindent(l.raw, d.itemIndent(n), lineBreak(data))), nil
-	case n.vs == n.ve:
-		return splice(data, n.vs, n.ve, " "+l.raw), nil
+	case e.list:
+		return splice(data, e.vs, e.ve, reindent(l.raw, e.itemIndent, lineBreak(data))), nil
+	case strings.Contains(l.raw, "\n"):
+		return nil, errors.New("yaml: cannot write a multi-line value: " + l.ptr)
+	case e.vs == e.ve:
+		return splice(data, e.vs, e.ve, " "+l.raw), nil
 	}
-	return splice(data, n.vs, n.ve, l.raw), nil
-}
-
-// itemIndent is the indent of a list's items.
-func (d *ydoc) itemIndent(n *ynode) int {
-	rest := d.data[n.vs:]
-	return len(rest) - len(bytes.TrimLeft(rest, " "))
+	return splice(data, e.vs, e.ve, l.raw), nil
 }
 
 func (yamlC) del(data []byte, ptr string) ([]byte, error) {
@@ -406,11 +345,11 @@ func (yamlC) del(data []byte, ptr string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := d.find(ptr)
-	if n == nil {
+	e := d.find(ptr)
+	if e == nil {
 		return nil, errors.New("no such key: " + ptr)
 	}
-	return cut(data, n.ls, n.le), nil
+	return cut(data, e.ls, e.le), nil
 }
 
 func (yamlC) add(data []byte, l leaf) ([]byte, string, error) {
@@ -419,34 +358,26 @@ func (yamlC) add(data []byte, l leaf) ([]byte, string, error) {
 		return nil, "", err
 	}
 	parts := ptrParts(l.ptr)
-	nodes, indent, at, depth := d.nodes, d.indent, len(data), 0
+	cur, depth := d.conts[""], 0
 	for ; depth < len(parts)-1; depth++ {
-		var n *ynode
-		for _, c := range nodes {
-			if c.key == parts[depth] {
-				n = c
+		next, ok := d.conts[ptrOf(parts[:depth+1])]
+		if !ok {
+			if d.find(ptrOf(parts[:depth+1])) != nil {
+				return nil, "", errors.New("yaml: cannot add under a value: " + ptrOf(parts[:depth+1]))
 			}
-		}
-		if n == nil {
 			break
 		}
-		if n.kids == nil {
-			return nil, "", errors.New("yaml: cannot add under a value: " + n.ptr)
-		}
-		nodes, indent, at = n.kids, n.kids[0].indent, n.le
+		cur = next
 	}
-	br := lineBreak(data)
+	br, indent, created := lineBreak(data), cur.indent, createdAt(parts, depth)
 	var sb strings.Builder
-	created := ""
-	if depth < len(parts)-1 {
-		created = ptrOf(parts[:depth+1])
-	}
 	for ; depth < len(parts)-1; depth++ {
 		sb.WriteString(strings.Repeat(" ", indent) + yamlKey(parts[depth]) + ":" + br)
 		indent += 2
 	}
-	sb.WriteString(yamlEntry(parts[len(parts)-1], l, indent, br))
-	return splice(data, at, at, tailText(data, at, sb.String(), br)), created, nil
+	entry, err := yamlEntry(parts[len(parts)-1], l, indent, br)
+	sb.WriteString(entry)
+	return splice(data, cur.end, cur.end, tailText(data, cur.end, sb.String(), br)), created, err
 }
 
 func (yamlC) prune(data []byte, ptr string) ([]byte, error) {
@@ -454,8 +385,8 @@ func (yamlC) prune(data []byte, ptr string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if n := d.find(ptr); n != nil && n.kids == nil && !n.list && n.val == nil && n.vs == n.ve {
-		return cut(data, n.ls, n.le), nil
+	if e := d.find(ptr); e != nil && !e.list && e.val == nil && e.vs == e.ve {
+		return cut(data, e.ls, e.le), nil
 	}
 	return data, nil
 }

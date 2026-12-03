@@ -364,7 +364,7 @@ func TestJSONCBOM(t *testing.T) {
 
 func TestMergeErrorCause(t *testing.T) {
 	f := newFx(t)
-	f.wantMerge(ghCfg, ghFr, "a: 1\n", "a:\n  b: 2\n", "", "a: 1\n")
+	f.wantMerge(ghCfg, ghFr, "b: 1\n", "a: |\n  x\n", "", "b: 1\n")
 	f.wantReport("could not merge: " + ghCfg)
 }
 
@@ -388,4 +388,88 @@ func TestWholeFileNoLongerWantedGoesToBackup(t *testing.T) {
 	if m, _ := filepath.Glob(f.path(".local/state/athome/backup/*/" + keymap)); len(m) != 1 {
 		t.Errorf("backups = %v, want one", m)
 	}
+}
+
+func TestContainerWhereAValueIsWanted(t *testing.T) {
+	f := newFx(t)
+	const in = "gui:\n  a: 1\n"
+	f.wantMerge(lazygit, lazygitFr, in, "gui: x\n", "", in)
+	f.wantReport("kept your value: /gui")
+	if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+		t.Fatal(err)
+	}
+	f.assertFile(lazygit, in)
+
+	g := newFx(t)
+	g.wantMerge(lazygit, lazygitFr, "gui: 1\n", "gui:\n  a: x\n", "", "gui: 1\n")
+	g.wantReport("kept your value: /gui/a")
+}
+
+func TestYAMLProbes(t *testing.T) {
+	t.Run("a spaced colon is one key", func(t *testing.T) {
+		f := newFx(t)
+		f.wantMerge(ghCfg, ghFr, "editor : vim\n", "editor: nvim\n", "", "editor : vim\n")
+	})
+	t.Run("quote and hash in a quoted scalar", func(t *testing.T) {
+		f := newFx(t)
+		f.wantMerge(ghCfg, ghFr, "a: 'it''s # x' # c\n", "a: new\n", `{"/a":"it's # x"}`, "a: new # c\n")
+	})
+	t.Run("nan", func(t *testing.T) {
+		f := newFx(t)
+		f.wantMerge(ghCfg, ghFr, "a: .nan\n", "a: 1\n", `{"/a":".nan"}`, "a: 1\n")
+	})
+	t.Run("a block scalar with a hash line", func(t *testing.T) {
+		f := newFx(t)
+		f.wantMerge(ghCfg, ghFr, "a: |\n  x\n  # kept\nb: 1\n", "b: 2\n", `{"/b":1}`, "a: |\n  x\n  # kept\nb: 2\n")
+	})
+	t.Run("a repeated key at depth", func(t *testing.T) {
+		f := newFx(t)
+		const in = "a:\n  b: 1\n  b: 2\n"
+		f.wantMerge(ghCfg, ghFr, in, "c: 3\n", "", in)
+		f.wantReport("could not parse: " + ghCfg)
+	})
+	t.Run("a repeated key in a list item", func(t *testing.T) {
+		f := newFx(t)
+		const in = "l:\n  - a: 1\n    a: 2\n"
+		f.wantMerge(ghCfg, ghFr, in, "c: 3\n", "", in)
+		f.wantReport("could not parse: " + ghCfg)
+	})
+}
+
+func TestJSONCProbes(t *testing.T) {
+	f := newFx(t)
+	f.wantMerge(zedSet, zedSetFr, "{\n  \"a\": 1\n  /* tail\n  */\n}\n", "{\"b\": 2}\n", "", "{\n  \"a\": 1,\n  \"b\": 2\n  /* tail\n  */\n}\n")
+
+	g := newFx(t)
+	const in = "{\"a\": {\"b\": 1, \"b\": 2}}\n"
+	g.wantMerge(zedSet, zedSetFr, in, "{\"c\": 3}\n", "", in)
+	g.wantReport("could not parse: " + zedSet)
+}
+
+func TestBatQuotedArgument(t *testing.T) {
+	f := newFx(t)
+	const in = "--map-syntax \"a b:Go\"\n--map-syntax \"a c:Go\"\n"
+	f.wantMerge(batCfg, batFr, in, "--style=x\n", "", in+"--style=x\n")
+}
+
+func TestAWSColonKey(t *testing.T) {
+	f := newFx(t)
+	f.write(".config/athome/files/aws/config", "[default]\nregion = eu-west-1\n")
+	f.write(".aws/config", "[default]\nregion: us-east-1\n")
+	f.sync()
+	f.assertFile(".aws/config", "[default]\nregion: us-east-1\n")
+}
+
+func TestTeardownKeepsTheRecordOfAnUnparsableFile(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "a = = 1\n")
+	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":{"/a":1}}}}`, starship))
+	if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+		t.Fatal(err)
+	}
+	f.assertFile(starship, "a = = 1\n")
+	if got := f.keys(starship)["/a"]; got != 1.0 {
+		t.Errorf("the record was wiped: %v", got)
+	}
+	f.wantReport("could not parse: " + starship)
 }

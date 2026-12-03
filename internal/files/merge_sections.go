@@ -335,7 +335,7 @@ func scanINI(data []byte) (*secDoc, error) {
 		if m := iniHeader.FindStringSubmatch(line); m != nil {
 			b.table("/"+esc(strings.TrimSpace(m[1])), ls, le)
 		} else if k, v, ok := iniKey(line); ok {
-			vs := ls + strings.Index(line, "=") + 1
+			vs := ls + strings.IndexAny(line, "=:") + 1
 			for vs < ls+len(line) && (data[vs] == ' ' || data[vs] == '\t') {
 				vs++
 			}

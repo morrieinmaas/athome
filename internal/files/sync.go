@@ -192,13 +192,8 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	}
 	t := p.st.Targets[sp.rel]
 	m, err := p.mergeFile(sp, frag, uf.data, &t)
-	var bad *parseError
-	switch {
-	case errors.As(err, &bad):
-		p.report(reportUnparsable + sp.rel + " (" + firstLine(bad.Error()) + ")")
-		return nil, nil
-	case err != nil:
-		p.report(reportMerge + sp.rel + ": " + firstLine(err.Error()))
+	if err != nil {
+		p.report(mergeFailure(sp.rel, err))
 		return nil, nil
 	}
 	t.Keys, t.Sections, t.Adopt = m.keys, m.sections, false

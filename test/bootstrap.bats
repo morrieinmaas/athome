@@ -1,12 +1,14 @@
 #!/usr/bin/env bats
 # Tests for scripts/bootstrap.sh (the installer). Everything runs in a temp HOME.
 
+load helpers/isolate
+
 setup() {
   unset TMUX GROFE ATHOME_CI GITHUB_TOKEN ATHOME_VERSION
   ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  export HOME="$BATS_TEST_TMPDIR/home"
+  isolate_user_config "$BATS_TEST_TMPDIR/home"
   export TMPDIR="$BATS_TEST_TMPDIR/tmp"
-  mkdir -p "$HOME" "$TMPDIR"
+  mkdir -p "$TMPDIR"
   case "$(uname -s)" in Darwin) OS=darwin ;; *) OS=linux ;; esac
   case "$(uname -m)" in x86_64 | amd64) ARCH=amd64 ;; *) ARCH=arm64 ;; esac
   ASSET="athome_${OS}_${ARCH}"

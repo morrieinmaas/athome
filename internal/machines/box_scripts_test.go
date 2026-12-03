@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/morrieinmaas/athome/internal/testenv"
 )
 
 // shRun executes a box script locally against a temp HOME, as the box would.
@@ -95,11 +97,11 @@ func TestRotateScripts(t *testing.T) {
 // pinned goes back to exactly the pinned tag, detached, never to a branch tip.
 func TestCheckoutScriptKeepsBoxOnPinnedTag(t *testing.T) {
 	home := t.TempDir()
+	testenv.IsolateGit(t)
 	origin := filepath.Join(t.TempDir(), "origin")
 	git := func(dir string, args ...string) string {
 		t.Helper()
 		c := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...)...)
-		c.Env = append(os.Environ(), "HOME="+home, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 		out, err := c.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %s %v", args, out, err)

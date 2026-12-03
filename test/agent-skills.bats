@@ -5,6 +5,8 @@
 
 bats_require_minimum_version 1.5.0
 
+load helpers/isolate
+
 setup() {
   unset TMUX GROFE ATHOME_CI
   ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
@@ -20,7 +22,7 @@ TOML
   chezmoi --source "$ROOT/home" --config "$TMP/cfg.toml" execute-template \
     <"$ROOT/home/.chezmoiscripts/run_before_20-agent-skills.sh.tmpl" >"$TMP/skills.sh"
 
-  export HOME="$TMP/home"
+  isolate_user_config "$TMP/home"
   claude="$HOME/.claude"
   vendored="$claude/agent-skills/skills"
   active="$HOME/.config/agents/skills"

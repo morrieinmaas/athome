@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -47,25 +49,70 @@ type merged struct {
 	keys     map[string]any // pointer -> the value athome last wrote
 	sections []string       // containers athome created
 	notes    []string
+	plan     map[string]any  // pointers this run adds or sets, with the value planned
+	gone     map[string]bool // pointers this run deletes, containers it empties included
 }
 
-// norm puts a value in the form JSON gives it back, so values from a file, a
-// fragment and the state file compare with ==.
+// norm puts a value in the one form values are compared in, so a value read from
+// a file, a fragment or the state file compares with DeepEqual: numbers keep
+// their digits (json.Number, never a float64 that would round a big integer),
+// strings keep their bytes, and collections are []any and map[string]any.
 func norm(v any) any {
-	b, err := json.Marshal(v)
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Invalid:
+		return nil
+	case reflect.Bool:
+		return rv.Bool()
+	case reflect.String:
+		if n, ok := v.(json.Number); ok {
+			return n
+		}
+		return rv.String()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return json.Number(strconv.FormatInt(rv.Int(), 10))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return json.Number(strconv.FormatUint(rv.Uint(), 10))
+	case reflect.Float32, reflect.Float64:
+		text := strconv.FormatFloat(rv.Float(), 'g', -1, 64)
+		if math.IsNaN(rv.Float()) || math.IsInf(rv.Float(), 0) {
+			return text // JSON cannot hold it
+		}
+		return json.Number(text)
+	case reflect.Slice, reflect.Array:
+		out := make([]any, rv.Len())
+		for i := range out {
+			out[i] = norm(rv.Index(i).Interface())
+		}
+		return out
+	case reflect.Map:
+		out := make(map[string]any, rv.Len())
+		for it := rv.MapRange(); it.Next(); {
+			out[fmt.Sprint(it.Key().Interface())] = norm(it.Value().Interface())
+		}
+		return out
+	}
+	b, err := json.Marshal(v) // a date or time: its text
 	if err != nil {
-		return v
+		return fmt.Sprint(v)
 	}
 	var out any
-	if json.Unmarshal(b, &out) != nil {
-		return v
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if dec.Decode(&out) != nil {
+		return fmt.Sprint(v)
 	}
 	return out
 }
 
-func esc(k string) string { return strings.NewReplacer("~", "~0", "/", "~1").Replace(k) }
+var (
+	escaper   = strings.NewReplacer("~", "~0", "/", "~1")
+	unescaper = strings.NewReplacer("~1", "/", "~0", "~")
+)
 
-func unesc(k string) string { return strings.NewReplacer("~1", "/", "~0", "~").Replace(k) }
+func esc(k string) string { return escaper.Replace(k) }
+
+func unesc(k string) string { return unescaper.Replace(k) }
 
 func ptrParts(ptr string) []string {
 	var parts []string
@@ -161,11 +208,12 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 			m, err = merged{}, fmt.Errorf("editing panicked: %v", r)
 		}
 	}()
-	cur, err := leavesOf(c, data)
+	orig, err := leavesOf(c, data)
 	if err != nil {
 		return merged{}, err
 	}
-	m = merged{data: data, keys: maps.Clone(keys), sections: slices.Clone(sections)}
+	cur := orig
+	m = merged{data: data, keys: maps.Clone(keys), sections: slices.Clone(sections), plan: map[string]any{}, gone: map[string]bool{}}
 	if m.keys == nil {
 		m.keys = map[string]any{}
 	}
@@ -188,7 +236,7 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 			return merged{}, err
 		}
 	}
-	if err := m.check(c, cur, keys); err != nil {
+	if err := m.check(c, orig, keys); err != nil {
 		return merged{}, err
 	}
 	if len(m.keys) == 0 {
@@ -271,42 +319,72 @@ func (m *merged) update(c codec, w leaf, have any) error {
 		if err != nil {
 			return err
 		}
-		m.data = out
+		m.data, m.plan[w.ptr] = out, w.val
 	}
 	m.keys[w.ptr] = w.val
 	return nil
 }
 
-func isEmptyMap(v any) bool {
-	m, ok := v.(map[string]any)
-	return ok && len(m) == 0
-}
-
-// check is the post-condition of every merge, whatever the codec: the result
-// reads back, every value that is not athome's (before or after) is as it was,
-// and every key athome wrote this time is in the file with the value recorded.
-func (m *merged) check(c codec, before []leaf, keys map[string]any) error {
+// check is the post-condition of every merge, whatever the codec, against the
+// plan of what this run adds, sets and deletes: the result reads back; every
+// value of the original outside the plan is in the result with the same source
+// text; every planned value is there as planned and every deleted one gone; and
+// what the record gained or changed is in the file.
+func (m *merged) check(c codec, orig []leaf, keys map[string]any) error {
 	after, err := leavesOf(c, m.data)
 	if err != nil {
 		return fmt.Errorf("the merge would leave an unparsable file: %v", err)
 	}
-	got := leafValues(after)
-	for _, l := range before {
-		_, was := keys[l.ptr]
-		_, is := m.keys[l.ptr]
-		if was || is || isEmptyMap(l.val) {
-			continue // athome's, or an empty object that may be filled
+	out := map[string]leaf{}
+	for _, l := range after {
+		out[l.ptr] = l
+	}
+	outside := false
+	for _, l := range orig {
+		if _, planned := m.plan[l.ptr]; planned || m.gone[l.ptr] {
+			continue
 		}
-		if v, there := got[l.ptr]; !there || !reflect.DeepEqual(v, l.val) {
-			return fmt.Errorf("the merge would change %s, which is not athome's", l.ptr)
+		outside = true
+		if o, there := out[l.ptr]; !(there && o.raw == l.raw) && !(!there && isEmptyMap(l.val) && m.filled(l.ptr)) {
+			return fmt.Errorf("the merge would change %s, which it does not own", l.ptr)
+		}
+	}
+	if outside && len(after) == 0 {
+		return errors.New("the merge would empty the file")
+	}
+	for ptr, want := range m.plan {
+		if o, there := out[ptr]; !there || !reflect.DeepEqual(o.val, want) {
+			return fmt.Errorf("the merge would not leave %s as planned", ptr)
+		}
+	}
+	for ptr := range m.gone {
+		if _, replanned := m.plan[ptr]; !replanned {
+			if _, there := out[ptr]; there {
+				return fmt.Errorf("the merge would not remove %s", ptr)
+			}
 		}
 	}
 	for ptr, want := range m.keys {
-		if v, there := got[ptr]; !reflect.DeepEqual(keys[ptr], want) && (!there || !reflect.DeepEqual(v, want)) {
-			return fmt.Errorf("the merge would not leave %s as recorded", ptr)
+		if o, there := out[ptr]; !reflect.DeepEqual(keys[ptr], want) && (!there || !reflect.DeepEqual(o.val, want)) {
+			return fmt.Errorf("the merge would record %s, which is not in the file", ptr)
 		}
 	}
 	return nil
+}
+
+// filled is true when the run put a key under the empty object at ptr.
+func (m *merged) filled(ptr string) bool {
+	for p := range m.plan {
+		if strings.HasPrefix(p, ptr+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func isEmptyMap(v any) bool {
+	m, ok := v.(map[string]any)
+	return ok && len(m) == 0
 }
 
 // clash is true when the file holds a container where ptr is a value, or a
@@ -326,7 +404,7 @@ func (m *merged) insert(c codec, w leaf) error {
 	if err != nil {
 		return err
 	}
-	m.data, m.keys[w.ptr] = out, w.val
+	m.data, m.keys[w.ptr], m.plan[w.ptr] = out, w.val, w.val
 	if created != "" && !slices.Contains(m.sections, created) {
 		m.sections = append(m.sections, created)
 	}
@@ -339,6 +417,7 @@ func (m *merged) drop(c codec, ptr string) (err error) {
 	if m.data, err = c.del(m.data, ptr); err != nil {
 		return err
 	}
+	m.gone[ptr] = true
 	for _, sec := range slices.Clone(m.sections) {
 		root := sec == rootPtr
 		for at := ptr; at != ""; {
@@ -348,6 +427,9 @@ func (m *merged) drop(c codec, ptr string) (err error) {
 			pruned, err := c.prune(m.data, at)
 			if err != nil {
 				return err
+			}
+			if !bytes.Equal(pruned, m.data) {
+				m.gone[at] = true
 			}
 			if (at == sec || root && at == "") && !bytes.Equal(pruned, m.data) {
 				m.sections = slices.DeleteFunc(m.sections, func(s string) bool { return s == sec })

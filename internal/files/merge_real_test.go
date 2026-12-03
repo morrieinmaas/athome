@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -91,26 +92,57 @@ func TestCodecPanicLeavesTheFileAlone(t *testing.T) {
 	}
 }
 
-// A codec that damages the file is caught by the engine, whatever the codec.
-type damaging struct {
+// meddling is a codec that also damages the file when it edits: the engine's
+// post-condition must refuse whatever the codec does.
+type meddling struct {
 	codec
-	emptyOnSet, changeUser bool
+	onSet, onDel func([]byte) []byte
 }
 
-func (d damaging) set([]byte, leaf) ([]byte, error) {
-	if d.emptyOnSet {
-		return nil, nil
+func (d meddling) set(data []byte, l leaf) ([]byte, error) {
+	out, err := d.codec.set(data, l)
+	return d.onSet(out), err
+}
+
+func (d meddling) del(data []byte, ptr string) ([]byte, error) {
+	out, err := d.codec.del(data, ptr)
+	return d.onDel(out), err
+}
+
+func identity(b []byte) []byte { return b }
+
+func TestPostConditionRefusesADamagingCodec(t *testing.T) {
+	const in = "a = 1\nkeep = 5\nuser = 7\n"
+	one, two := []leaf{{ptr: "/a", val: norm(2), raw: "2"}}, []leaf(nil)
+	cases := []struct {
+		name  string
+		codec meddling
+		want  []leaf
+		keys  map[string]any
+	}{
+		{"a delete that wipes the file on a re-sync drop", meddling{tomlCodec, identity, func([]byte) []byte { return nil }}, two, map[string]any{"/a": norm(1)}},
+		{"a delete that wipes the file on teardown", meddling{tomlCodec, identity, func([]byte) []byte { return nil }}, nil, map[string]any{"/a": norm(1)}},
+		{"a set that also changes a kept user key", meddling{tomlCodec, func(b []byte) []byte { return bytes.Replace(b, []byte("user = 7"), []byte("user = 8"), 1) }, identity}, one, map[string]any{"/a": norm(1)}},
+		{"damage to an unchanged recorded key", meddling{tomlCodec, func(b []byte) []byte { return bytes.Replace(b, []byte("keep = 5"), []byte("keep = 6"), 1) }, identity}, append(one, leaf{ptr: "/keep", val: norm(5), raw: "5"}), map[string]any{"/a": norm(1), "/keep": norm(5)}},
 	}
-	return []byte("a = 1\nuser = 99\n"), nil
+	for _, c := range cases {
+		m, err := mergeKeys(c.codec, []byte(in), c.want, c.keys, nil)
+		if err == nil || m.data != nil {
+			t.Errorf("%s: mergeKeys = %q, %v; want an error and no data", c.name, m.data, err)
+		}
+	}
 }
 
-func TestPostConditionCatchesADamagingCodec(t *testing.T) {
-	want := []leaf{{ptr: "/a", val: 2.0, raw: "2"}}
-	keys := map[string]any{"/a": 1.0}
-	for _, d := range []damaging{{codec: tomlCodec, emptyOnSet: true}, {codec: tomlCodec, changeUser: true}} {
-		m, err := mergeKeys(d, []byte("a = 1\nuser = 1\n"), want, keys, nil)
-		if err == nil || m.data != nil {
-			t.Errorf("%+v: mergeKeys = %q, %v; want an error and no data", d, m.data, err)
-		}
+// Values are compared by their digits and bytes, not through float64 or UTF-8.
+func TestComparisonKeepsDigitsAndBytes(t *testing.T) {
+	want := []leaf{{ptr: "/a", val: norm(1), raw: "1"}}
+	m, err := mergeKeys(tomlCodec, []byte("a = 9007199254740993\n"), want, map[string]any{"/a": norm(9007199254740992)}, nil)
+	if err != nil || string(m.data) != "a = 9007199254740993\n" || len(m.notes) != 1 {
+		t.Errorf("big integer: %q %v %v, want kept", m.data, m.notes, err)
+	}
+	want = []leaf{{ptr: "/s/a", val: "z", raw: "z"}}
+	m, err = mergeKeys(iniCodec, []byte("[s]\na = \xff\n"), want, map[string]any{"/s/a": "\xfe"}, nil)
+	if err != nil || string(m.data) != "[s]\na = \xff\n" || len(m.notes) != 1 {
+		t.Errorf("invalid UTF-8: %q %v %v, want kept", m.data, m.notes, err)
 	}
 }

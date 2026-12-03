@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"github.com/morrieinmaas/athome/internal/atomicfile"
@@ -58,7 +59,9 @@ func readState(home string) (st State, corrupt bool, err error) {
 	if err != nil {
 		return State{}, false, err
 	}
-	if json.Unmarshal(b, &st) != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber() // recorded values keep their digits
+	if dec.Decode(&st) != nil || dec.More() {
 		return emptyState(), true, nil
 	}
 	if st.Targets == nil {

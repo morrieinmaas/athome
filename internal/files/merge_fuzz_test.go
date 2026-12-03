@@ -2,16 +2,21 @@ package files
 
 import (
 	"bytes"
+	"maps"
 	"reflect"
+	"slices"
 	"testing"
 )
 
-// fuzzRoundTrip is the property every codec keeps, for any file: merging a
-// fixed fragment in either fails and leaves the file alone, or gives a file the
-// codec still reads with every value of the user's unchanged; so does a second
-// merge of a changed fragment (new values, list/scalar flips, dropped keys); and
-// undoing the merges gives the original bytes back. It never panics.
-func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte) {
+// fuzzRoundTrip is the property every codec keeps, for any file, checked here
+// without the engine's own guard: merging a fixed fragment in either fails and
+// leaves the file alone, or gives a file the codec still reads with every value
+// of the user's in place (same source text) and every recorded key in the file.
+// Then the user edits or deletes one recorded key (mode 1, 2), a second merge
+// brings a changed fragment (new values, list/scalar flips, dropped keys) and
+// must keep the user's edit; and undoing the merges keeps the user's values, and
+// without a user edit gives the original bytes back. It never panics.
+func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode uint8) {
 	frag := func(text string) []leaf {
 		ls, err := leavesOf(c, []byte(text))
 		if err != nil {
@@ -23,17 +28,22 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte) {
 	if err != nil {
 		return // reported unparsable and left alone
 	}
-	m, err := mergeKeys(c, in, frag(first), nil, nil)
-	if err != nil {
-		return // a failed merge writes nothing
-	}
-	userKept := func(after []byte, ours ...map[string]any) {
+	read := func(data []byte) map[string]leaf {
 		t.Helper()
-		got, err := leavesOf(c, after)
+		got, err := leavesOf(c, data)
 		if err != nil {
-			t.Fatalf("merged file does not parse: %v\nin  %q\nout %q", err, in, after)
+			t.Fatalf("file does not parse: %v\nin  %q\nout %q", err, in, data)
 		}
-		have := leafValues(got)
+		out := map[string]leaf{}
+		for _, l := range got {
+			out[l.ptr] = l
+		}
+		return out
+	}
+	// userIntact: what the file held at the start is there, unless athome's.
+	userIntact := func(data []byte, ours ...map[string]any) {
+		t.Helper()
+		got := read(data)
 	next:
 		for _, l := range before {
 			for _, o := range ours {
@@ -41,28 +51,78 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte) {
 					continue next
 				}
 			}
-			if !isEmptyMap(l.val) && !reflect.DeepEqual(have[l.ptr], l.val) { // an empty object may be filled
-				t.Fatalf("user value %s changed\nin  %q\nout %q", l.ptr, in, after)
+			if o, there := got[l.ptr]; !isEmptyMap(l.val) && (!there || o.raw != l.raw) { // an empty object may be filled
+				t.Fatalf("user value %s changed\nin  %q\nout %q", l.ptr, in, data)
 			}
 		}
 	}
-	userKept(m.data, m.keys)
-	last := m
-	if m2, err := mergeKeys(c, m.data, frag(second), m.keys, m.sections); err == nil {
-		userKept(m2.data, m.keys, m2.keys)
+	recorded := func(data []byte, keys, prev map[string]any) {
+		t.Helper()
+		got := read(data)
+		for p, v := range keys {
+			if o, there := got[p]; !reflect.DeepEqual(prev[p], v) && (!there || !reflect.DeepEqual(o.val, v)) {
+				t.Fatalf("recorded %s = %v is not in the file\nin  %q\nout %q", p, v, in, data)
+			}
+		}
+	}
+	m, err := mergeKeys(c, in, frag(first), nil, nil)
+	if err != nil {
+		return // a failed merge writes nothing
+	}
+	userIntact(m.data, m.keys)
+	recorded(m.data, m.keys, nil)
+	data, edited := m.data, ""
+	if mode%3 != 0 && len(m.keys) > 0 {
+		ptr := slices.Sorted(maps.Keys(m.keys))[0]
+		if out, ok := userEdit(c, data, ptr, mode%3 == 2); ok {
+			data, edited = out, ptr
+		}
+	}
+	last := merged{data: data, keys: m.keys, sections: m.sections}
+	if m2, err := mergeKeys(c, data, frag(second), m.keys, m.sections); err == nil {
+		userIntact(m2.data, m.keys, m2.keys)
+		recorded(m2.data, m2.keys, m.keys)
+		if edited != "" {
+			if _, there := read(m2.data)[edited]; there != (mode%3 == 1) {
+				t.Fatalf("the user's edit of %s (mode %d) was undone\nin  %q\nout %q", edited, mode, in, m2.data)
+			}
+		}
 		last = m2
 	}
 	back, err := mergeKeys(c, last.data, nil, last.keys, last.sections)
-	if err != nil || !bytes.Equal(back.data, in) {
-		t.Fatalf("undo gave %q (%v)\nin  %q\nmid %q", back.data, err, in, last.data)
+	if err != nil {
+		t.Fatalf("undo failed: %v\nin  %q\nmid %q", err, in, last.data)
 	}
+	userIntact(back.data)
+	if edited == "" && !bytes.Equal(back.data, in) {
+		t.Fatalf("undo gave %q\nin  %q\nmid %q", back.data, in, last.data)
+	}
+}
+
+// userEdit changes (or deletes) one recorded key the way a user would.
+func userEdit(c codec, data []byte, ptr string, remove bool) ([]byte, bool) {
+	if remove {
+		out, err := c.del(data, ptr)
+		return out, err == nil
+	}
+	raw := "99"
+	if c == batCodec { // a flag's line, keeping its name; a repeatable flag's name is more than the flag
+		if len(ptrParts(ptr)) > 1 {
+			return nil, false
+		}
+		raw = ptrParts(ptr)[0] + "=99"
+	}
+	out, err := c.set(data, leaf{ptr: ptr, raw: raw})
+	return out, err == nil
 }
 
 func fuzzCodec(f *testing.F, c codec, first, second string, seeds []string) {
 	for _, s := range seeds {
-		f.Add([]byte(s))
+		for mode := uint8(0); mode < 3; mode++ {
+			f.Add([]byte(s), mode)
+		}
 	}
-	f.Fuzz(func(t *testing.T, in []byte) { fuzzRoundTrip(t, c, first, second, in) })
+	f.Fuzz(func(t *testing.T, in []byte, mode uint8) { fuzzRoundTrip(t, c, first, second, in, mode) })
 }
 
 func FuzzMergeRoundTripTOML(f *testing.F) {

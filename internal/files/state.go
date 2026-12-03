@@ -36,6 +36,7 @@ type Target struct {
 	Keys      map[string]any    `json:"keys,omitempty"`          // merge target: pointer -> the value athome last wrote
 	Adopt     bool              `json:"adopt,omitempty"`         // merge target edited before A2: seed Keys at the next sync
 	Backed    bool              `json:"backedUp,omitempty"`      // merge target: the original is in a backup folder
+	Lines     []string          `json:"lines,omitempty"`         // merge target: the exact lines athome wrote
 }
 
 func statePath(home string) string {

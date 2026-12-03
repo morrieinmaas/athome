@@ -67,26 +67,20 @@ func (s *session) unsyncMerge(sp mergeSpec, backup func(string) (string, error))
 		return "", err
 	}
 	t := s.st.Targets[sp.rel]
-	if len(t.Keys) == 0 && len(t.Sections) == 0 {
+	if len(t.Keys) == 0 && len(t.Sections) == 0 && len(t.Lines) == 0 {
 		return "", nil
 	}
-	m, err := mergeKeys(sp.c, uf.data, nil, t.Keys, t.Sections)
+	m, err := mergeKeys(sp.c, uf.data, nil, record{keys: t.Keys, sections: t.Sections, lines: t.Lines})
 	switch {
 	case err != nil:
 		return mergeFailure(sp.rel, err), nil
-	case emptied(sp.c, m.data) && (t.Created || sp.c == wholeCodec):
+	case blankLine(string(m.data)) && (t.Created || sp.c == wholeCodec):
 		_, err = backup(s.abs(sp.rel))
 		return "", err
 	case bytes.Equal(m.data, uf.data):
 		return "", nil
 	}
 	return "", uf.write(string(m.data))
-}
-
-// emptied is true for a file with no values left in it.
-func emptied(c codec, data []byte) bool {
-	left, err := leavesOf(c, data)
-	return err == nil && len(left) == 0
 }
 
 func (s *session) unsyncFile(rel string, backup func(string) (string, error), strip func([]string, Target) []string) error {

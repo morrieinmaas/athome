@@ -51,22 +51,24 @@ func leafValues(ls []leaf) map[string]any {
 }
 
 // adopt is the seeding of a file that was edited before athome gave up writing
-// it: a key whose value is already athome's desired one becomes athome's, any
-// other key the user holds is theirs and is reported.
-func adopt(have, want []leaf) (keys map[string]any, notes []string) {
-	cur := leafValues(have)
+// it: a key whose value is already athome's desired one becomes athome's, with
+// its lines as found; any other key the user holds is theirs and is reported.
+func adopt(have, want []leaf) (keys map[string]any, lines, notes []string) {
+	cur := map[string]leaf{}
+	for _, l := range have {
+		cur[l.ptr] = l
+	}
 	keys = map[string]any{}
 	for _, w := range want {
-		if v, there := cur[w.ptr]; there && reflect.DeepEqual(v, w.val) {
+		if l, there := cur[w.ptr]; there && reflect.DeepEqual(l.val, w.val) {
 			keys[w.ptr] = w.val
+			lines = append(lines, splitLines([]byte(l.text))...)
 		} else if there {
 			notes = append(notes, noteKept+w.ptr)
 		}
 	}
-	return keys, notes
+	return keys, lines, notes
 }
-
-func firstLine(s string) string { return strings.SplitN(s, "\n", 2)[0] }
 
 // mergeFailure is the report of a file that could not be merged: unreadable
 // (with the cause) or an edit that failed.
@@ -77,3 +79,5 @@ func mergeFailure(rel string, err error) string {
 	}
 	return reportMerge + rel + ": " + firstLine(err.Error())
 }
+
+func firstLine(s string) string { return strings.SplitN(s, "\n", 2)[0] }

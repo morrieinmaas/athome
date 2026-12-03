@@ -53,7 +53,7 @@ func TestWholeFileNoLongerWantedGoesToBackup(t *testing.T) {
 	f := newFx(t)
 	f.write(keymap, "[]\n")
 	f.write(keymapFr, "")
-	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":{"":"[]\n"}}}}`, keymap))
+	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":{"":"[]\n"},"lines":["[]"]}}}`, keymap))
 	f.sync()
 	if f.exists(keymap) {
 		t.Error("the whole-file target is still there")
@@ -271,5 +271,59 @@ func TestJSONCCommentInAnEmptiedObjectStays(t *testing.T) {
 	f.sync()
 	if got := f.read(zedSet); !strings.Contains(got, "// my note") {
 		t.Errorf("the user's comment is gone: %q", got)
+	}
+}
+
+// A line the user changed after athome wrote it is the user's: kept, never
+// deleted and never overwritten (R11).
+func TestAChangedLineOfAthomeIsTheUsers(t *testing.T) {
+	cases := []struct {
+		name, rel, frag, in, desired, keys, line, keep string
+	}{
+		{"toml comment, dropped", starship, starshipFr, "b = 2 # mine\n", "x = 1\n", `{"/b":2}`, "b = 2", "b = 2 # mine"},
+		{"yaml comment, dropped", ghCfg, ghFr, "b: 2 # mine\n", "x: 1\n", `{"/b":2}`, "b: 2", "b: 2 # mine"},
+		{"jsonc comment, dropped", zedSet, zedSetFr, "{\n  \"b\": /* mine */ 2\n}\n", "{\"x\": 1}\n", `{"/b":2}`, "  \"b\": 2", "\"b\": /* mine */ 2"},
+		{"toml 2.0, updated", starship, starshipFr, "b = 2.0\n", "b = 3\n", `{"/b":2}`, "b = 2", "b = 2.0"},
+		{"yaml 0x2, updated", ghCfg, ghFr, "b: 0x2\n", "b: 3\n", `{"/b":2}`, "b: 2", "b: 0x2"},
+		{"toml comment, updated", starship, starshipFr, "b = 2 # mine\n", "b = 3\n", `{"/b":2}`, "b = 2", "b = 2 # mine"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFx(t)
+			if got := f.mergeLines(c.rel, c.frag, c.in, c.desired, c.keys, []string{c.line}); !strings.Contains(got, c.keep) {
+				t.Errorf("%s = %q, want the user's line %q kept", c.rel, got, c.keep)
+			}
+		})
+	}
+}
+
+func TestTOMLArrayTableSurvivesTeardown(t *testing.T) {
+	f := newFx(t)
+	const in = "[[aliases]]\nx = 1\n"
+	f.wantMerge(starship, starshipFr, in, "b = 2\n", "", "b = 2\n"+in)
+	if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+		t.Fatal(err)
+	}
+	f.assertFile(starship, in)
+}
+
+// The root object athome made in a blank file stays while it holds the user's
+// comments.
+func TestJSONCRootKeepsTheUsersComments(t *testing.T) {
+	for _, edit := range []func(string) string{
+		func(s string) string { return strings.Replace(s, "\n}", "\n  // mine\n}", 1) },
+		func(s string) string { return s + "// after\n" },
+	} {
+		f := newFx(t)
+		f.write(zedSetFr, "{\"b\": 2}\n")
+		f.sync()
+		f.write(zedSet, edit(f.read(zedSet)))
+		if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+			t.Fatal(err)
+		}
+		got := f.read(zedSet)
+		if !strings.Contains(got, "// mine") && !strings.Contains(got, "// after") || strings.Contains(got, `"b"`) {
+			t.Errorf("after teardown = %q, want the comment kept and b gone", got)
+		}
 	}
 }

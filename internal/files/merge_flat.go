@@ -55,7 +55,7 @@ func firstArg(arg string) string {
 func (batC) leaves(data []byte) ([]leaf, error) {
 	var out []leaf
 	for _, l := range scanBat(data) {
-		out = append(out, leaf{ptr: l.ptr, val: l.text, raw: l.text})
+		out = append(out, leaf{ptr: l.ptr, val: l.text, raw: l.text, text: linesText(data, l.ls, l.le)})
 	}
 	return out, nil
 }
@@ -96,7 +96,7 @@ func (wholeC) leaves(data []byte) ([]leaf, error) {
 	if len(data) == 0 {
 		return nil, nil
 	}
-	return []leaf{{ptr: "", val: string(data), raw: string(data)}}, nil
+	return []leaf{{ptr: "", val: string(data), raw: string(data), text: string(data)}}, nil
 }
 
 func (wholeC) set(_ []byte, l leaf) ([]byte, error) { return []byte(l.raw), nil }

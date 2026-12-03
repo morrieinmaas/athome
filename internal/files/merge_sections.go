@@ -72,7 +72,7 @@ func (b *secBuilder) entry(parts []string, val any, vs, ve, ls, le int) {
 		return
 	}
 	l := secLeaf{vs: vs, ve: ve, ls: ls, le: le, tbl: b.cur}
-	l.ptr, l.val, l.raw = b.cur+ptrOf(parts), norm(val), string(b.doc.data[vs:ve])
+	l.ptr, l.val, l.raw, l.text = b.cur+ptrOf(parts), norm(val), string(b.doc.data[vs:ve]), linesText(b.doc.data, ls, le)
 	b.doc.leaves = append(b.doc.leaves, l)
 	if t := b.doc.tables[b.cur]; t != nil {
 		t.last = le

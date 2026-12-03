@@ -31,15 +31,23 @@ const (
 )
 
 // merge puts the target, its fragment and the recorded keys (a JSON object, or
-// "" for none) in place, runs one sync and returns the target's content.
+// "" for none) in place, runs one sync and returns the target's content. The
+// lines of the target count as written by athome, as for a file it created.
 func (f *fx) merge(rel, frag, in, desired, keys string) string {
+	f.t.Helper()
+	return f.mergeLines(rel, frag, in, desired, keys, strings.Split(strings.TrimSuffix(in, "\n"), "\n"))
+}
+
+// mergeLines is merge with the lines athome wrote given.
+func (f *fx) mergeLines(rel, frag, in, desired, keys string, lines []string) string {
 	f.t.Helper()
 	if in != "" {
 		f.write(rel, in)
 	}
 	f.write(frag, desired)
 	if keys != "" {
-		f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":%s}}}`, rel, keys))
+		js, _ := json.Marshal(lines)
+		f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":%s,"lines":%s}}}`, rel, keys, js))
 	}
 	f.sync()
 	return f.read(rel)
@@ -147,11 +155,6 @@ func TestYAMLNested(t *testing.T) {
 	f.wantMerge(lazygit, lazygitFr, "gui:\n  theme:\n    x: 1\n", "gui:\n  showIcons: true\n", "", "gui:\n  theme:\n    x: 1\n  showIcons: true\n")
 }
 
-func TestYAMLUpdateKeepsComment(t *testing.T) {
-	f := newFx(t)
-	f.wantMerge(ghCfg, ghFr, "git_protocol: https # c\n", "git_protocol: ssh\n", `{"/git_protocol":"https"}`, "git_protocol: ssh # c\n")
-}
-
 func TestYAMLListWhole(t *testing.T) {
 	f := newFx(t)
 	f.wantMerge(ghCfg, ghFr, "aliases:\n  - a: 1\n", "aliases:\n  - a: 2\n", `{"/aliases":[{"a":1}]}`, "aliases:\n  - a: 2\n")
@@ -169,7 +172,8 @@ func TestJSONCAdd(t *testing.T) {
 
 func TestJSONCNoTrailing(t *testing.T) {
 	f := newFx(t)
-	f.wantMerge(zedSet, zedSetFr, "{\"a\": 1}\n", "{\"b\": 2}\n", "", "{\"a\": 1, \"b\": 2}\n")
+	f.wantMerge(zedSet, zedSetFr, "{\"a\": 1}\n", "{\"b\": 2}\n", "", "{\"a\": 1}\n") // a line athome did not write is not edited
+	f.wantReport("kept your value: /b")
 }
 
 func TestJSONCMultilineNoTrailing(t *testing.T) {

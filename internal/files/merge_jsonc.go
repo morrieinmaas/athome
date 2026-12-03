@@ -97,7 +97,8 @@ func (jsoncC) leaves(data []byte) (out []leaf, err error) {
 			if err != nil {
 				return err
 			}
-			out = append(out, leaf{ptr: p, val: norm(val), raw: string(hujson.Value{Value: m.Value.Value}.Pack())})
+			text := linesText(d.body, m.Name.StartOffset, m.Value.EndOffset)
+			out = append(out, leaf{ptr: p, val: norm(val), raw: string(hujson.Value{Value: m.Value.Value}.Pack()), text: text})
 		}
 		return nil
 	}
@@ -203,17 +204,13 @@ func (jsoncC) del(data []byte, ptr string) ([]byte, error) {
 func jsonStr(s string) hujson.Literal { return hujson.String(s) }
 
 // jsonNest renders the value of the first name of a chain of missing objects,
-// raw at the bottom; one member per line when multi.
-func jsonNest(chain []string, raw, ind string, multi bool, br string) string {
+// raw at the bottom, one member per line.
+func jsonNest(chain []string, raw, ind, br string) string {
 	if len(chain) == 1 {
 		return raw
 	}
 	in := ind + "  "
-	body := string(jsonStr(chain[1])) + ": " + jsonNest(chain[1:], raw, in, multi, br)
-	if multi {
-		return "{" + br + in + body + br + ind + "}"
-	}
-	return "{" + body + "}"
+	return "{" + br + in + string(jsonStr(chain[1])) + ": " + jsonNest(chain[1:], raw, in, br) + br + ind + "}"
 }
 
 // indentAt is the indent of the line holding the offset.
@@ -258,34 +255,30 @@ func (jsoncC) add(data []byte, l leaf) ([]byte, string, error) {
 
 // addMember appends the chain (missing objects, then the key) as a member of
 // the object in host: after the last member in its style and trailing comma, or
-// into an empty object.
+// into an empty one. An object whose lines it would have to change (members or
+// the closing brace sharing a line) is the user's: errClash.
 func addMember(host *hujson.Value, body []byte, chain []string, raw, br string) error {
 	o := host.Value.(*hujson.Object)
-	ind, multi, trailing := indentAt(body, host.StartOffset), strings.Contains(string(o.AfterExtra), "\n"), false
-	before := " "
+	if !strings.Contains(string(o.AfterExtra), "\n") {
+		return errClash
+	}
+	ind, trailing := indentAt(body, host.StartOffset)+"  ", false
 	if n := len(o.Members); n > 0 {
 		last := o.Members[n-1]
 		lead := string(last.Name.BeforeExtra)
-		multi, trailing = strings.Contains(lead, "\n"), last.Value.AfterExtra != nil
-		ind = lead[strings.LastIndex(lead, "\n")+1:]
-		ind = ind[:len(ind)-len(strings.TrimLeft(ind, " \t"))]
-		if multi {
-			before = br + ind
+		if !strings.Contains(lead, "\n") {
+			return errClash
 		}
-	} else if multi {
-		ind += "  "
-		before = br + ind
+		ind, trailing = lead[strings.LastIndex(lead, "\n")+1:], last.Value.AfterExtra != nil
+		ind = ind[:len(ind)-len(strings.TrimLeft(ind, " \t"))]
 	}
-	val, err := jsonRaw(jsonNest(chain, raw, ind, multi, br))
+	val, err := jsonRaw(jsonNest(chain, raw, ind, br))
 	if err != nil {
 		return err
 	}
-	m := hujson.ObjectMember{Name: hujson.Value{BeforeExtra: hujson.Extra(before), Value: jsonStr(chain[0])}, Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: val}}
+	m := hujson.ObjectMember{Name: hujson.Value{BeforeExtra: hujson.Extra(br + ind), Value: jsonStr(chain[0])}, Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: val}}
 	if trailing {
 		m.Value.AfterExtra = hujson.Extra{}
-	}
-	if len(o.Members) == 0 && !multi {
-		m.Name.BeforeExtra = nil
 	}
 	o.Members = append(o.Members, m)
 	return nil
@@ -298,7 +291,7 @@ func (j jsoncC) prune(data []byte, ptr string) ([]byte, error) {
 		return nil, err
 	}
 	if ptr == "" { // the object add made in a blank file
-		if o := d.root.Value.(*hujson.Object); len(o.Members) == 0 {
+		if o := d.root.Value.(*hujson.Object); len(o.Members) == 0 && o.AfterExtra.IsStandard() && d.root.BeforeExtra.IsStandard() && d.root.AfterExtra.IsStandard() {
 			return append(slices.Clone(d.bom), d.body[:d.root.StartOffset]...), nil
 		}
 		return data, nil

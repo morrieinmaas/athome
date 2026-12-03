@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -20,7 +19,8 @@ type leaf struct {
 	ptr   string
 	val   any
 	raw   string
-	fixed bool // read for comparing only: never edited (YAML flow style)
+	fixed bool   // read for comparing only: never edited (YAML flow style)
+	text  string // the source lines of the entry, as found
 }
 
 // codec reads and splices one file format. leaves lists the values in document
@@ -42,16 +42,6 @@ const (
 	reportUnparsable = "could not parse: "
 	reportMerge      = "could not merge: "
 )
-
-// merged is the result of one key merge over a file.
-type merged struct {
-	data     []byte
-	keys     map[string]any // pointer -> the value athome last wrote
-	sections []string       // containers athome created
-	notes    []string
-	plan     map[string]any  // pointers this run adds or sets, with the value planned
-	gone     map[string]bool // pointers this run deletes, containers it empties included
-}
 
 // norm puts a value in the one form values are compared in, so a value read from
 // a file, a fragment or the state file compares with DeepEqual: numbers keep
@@ -198,254 +188,11 @@ func leavesOf(c codec, data []byte) (ls []leaf, err error) {
 	return ls, nil
 }
 
-// mergeKeys applies the merge rule per key path (spec, "Merge rule per key
-// path"): want is athome's desired values, keys what it last wrote. With no
-// want it undoes the keys still at their recorded value, which is teardown.
-// Nothing is returned for a file the merge would damage (see check).
-func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections []string) (m merged, err error) {
-	defer func() { // a codec that panics leaves the file as it was
-		if r := recover(); r != nil {
-			m, err = merged{}, fmt.Errorf("editing panicked: %v", r)
-		}
-	}()
-	orig, err := leavesOf(c, data)
-	if err != nil {
-		return merged{}, err
-	}
-	cur := orig
-	m = merged{data: data, keys: maps.Clone(keys), sections: slices.Clone(sections), plan: map[string]any{}, gone: map[string]bool{}}
-	if m.keys == nil {
-		m.keys = map[string]any{}
-	}
-	wanted := map[string]bool{}
-	for _, w := range want {
-		if w.fixed {
-			return merged{}, errors.New("a fragment cannot use flow style: " + w.ptr)
-		}
-		wanted[w.ptr] = true
-	}
-	if err := m.dropUnwanted(c, cur, wanted); err != nil {
-		return merged{}, err
-	}
-	if cur, err = leavesOf(c, m.data); err != nil { // the drops changed the file
-		return merged{}, err
-	}
-	v := newView(cur)
-	for _, w := range want {
-		if err := m.apply(c, v, keys, w); err != nil {
-			return merged{}, err
-		}
-	}
-	if err := m.check(c, data, orig, keys); err != nil {
-		return merged{}, err
-	}
-	if len(m.keys) == 0 {
-		m.keys = nil
-	}
-	if len(m.sections) == 0 {
-		m.sections = nil
-	}
-	return m, nil
+// linesText is the text of the lines that data[from:to] sits on, without the
+// line ending at the end.
+func linesText(data []byte, from, to int) string {
+	return strings.TrimRight(string(data[lineStart(data, from):lineEnd(data, max(to-1, from))]), "\r\n")
 }
-
-// view is a file's values by pointer, and which of them are never edited.
-type view struct {
-	have  map[string]any
-	fixed map[string]bool
-}
-
-func newView(ls []leaf) view {
-	v := view{have: leafValues(ls), fixed: map[string]bool{}}
-	for _, l := range ls {
-		v.fixed[l.ptr] = l.fixed
-	}
-	return v
-}
-
-// dropUnwanted removes the keys athome recorded and no longer wants, while the
-// user has not changed them.
-func (m *merged) dropUnwanted(c codec, cur []leaf, wanted map[string]bool) error {
-	v := newView(cur)
-	for _, ptr := range slices.Sorted(maps.Keys(m.keys)) {
-		if wanted[ptr] {
-			continue
-		}
-		if have, there := v.have[ptr]; there && !v.fixed[ptr] && reflect.DeepEqual(have, m.keys[ptr]) {
-			if err := m.drop(c, ptr); err != nil {
-				return err
-			}
-		}
-		delete(m.keys, ptr)
-	}
-	return nil
-}
-
-// apply brings one wanted key in line: the merge rule. An edit the codec
-// refuses for the file's shape (errClash) leaves the key the user's.
-func (m *merged) apply(c codec, v view, keys map[string]any, w leaf) error {
-	rec, recorded := keys[w.ptr]
-	have, there := v.have[w.ptr]
-	var err error
-	switch {
-	case v.fixed[w.ptr]:
-		if !reflect.DeepEqual(have, w.val) {
-			m.notes = append(m.notes, noteKept+w.ptr)
-		}
-	case !there && clash(v, w.ptr):
-		m.notes = append(m.notes, noteKept+w.ptr)
-	case !there && !recorded:
-		err = m.insert(c, w)
-	case !there:
-		m.notes = append(m.notes, noteRemoved+w.ptr)
-	case !recorded:
-	case reflect.DeepEqual(have, rec):
-		err = m.update(c, w, have)
-	case reflect.DeepEqual(have, w.val):
-		m.keys[w.ptr] = w.val
-	default:
-		m.notes = append(m.notes, noteKept+w.ptr)
-	}
-	if errors.Is(err, errClash) {
-		m.notes, err = append(m.notes, noteKept+w.ptr), nil
-	}
-	return err
-}
-
-// update sets a key athome wrote to its new value; the file and the record
-// change only when the edit worked.
-func (m *merged) update(c codec, w leaf, have any) error {
-	if !reflect.DeepEqual(have, w.val) {
-		out, err := c.set(m.data, w)
-		if err != nil {
-			return err
-		}
-		m.data, m.plan[w.ptr] = out, w.val
-	}
-	m.keys[w.ptr] = w.val
-	return nil
-}
-
-// check is the post-condition of every merge, whatever the codec, against the
-// plan of what this run adds, sets and deletes: the result reads back; every
-// value of the original outside the plan is in the result with the same source
-// text; every planned value is there as planned and every deleted one gone; and
-// what the record gained or changed is in the file.
-func (m *merged) check(c codec, data []byte, orig []leaf, keys map[string]any) error {
-	after, err := leavesOf(c, m.data)
-	if err != nil {
-		return fmt.Errorf("the merge would leave an unparsable file: %v", err)
-	}
-	out := map[string]leaf{}
-	for _, l := range after {
-		out[l.ptr] = l
-	}
-	same, err := independentView(c, data, m.data)
-	if err != nil {
-		return err
-	}
-	outside := false
-	for _, l := range orig {
-		if _, planned := m.plan[l.ptr]; planned || m.gone[l.ptr] {
-			continue
-		}
-		outside = true
-		o, there := out[l.ptr]
-		if filled := !there && isEmptyMap(l.val) && m.filled(l.ptr); !filled && !(there && o.raw == l.raw && same(l.ptr)) {
-			return fmt.Errorf("the merge would change %s, which it does not own", l.ptr)
-		}
-	}
-	if outside && len(after) == 0 {
-		return errors.New("the merge would empty the file")
-	}
-	for ptr, want := range m.plan {
-		if o, there := out[ptr]; !there || !reflect.DeepEqual(o.val, want) {
-			return fmt.Errorf("the merge would not leave %s as planned", ptr)
-		}
-	}
-	for ptr := range m.gone {
-		if _, replanned := m.plan[ptr]; !replanned {
-			if _, there := out[ptr]; there {
-				return fmt.Errorf("the merge would not remove %s", ptr)
-			}
-		}
-	}
-	for ptr, want := range m.keys {
-		if o, there := out[ptr]; !reflect.DeepEqual(keys[ptr], want) && (!there || !reflect.DeepEqual(o.val, want)) {
-			return fmt.Errorf("the merge would record %s, which is not in the file", ptr)
-		}
-	}
-	return nil
-}
-
-// filled is true when the run put a key under the empty object at ptr.
-func (m *merged) filled(ptr string) bool {
-	for p := range m.plan {
-		if strings.HasPrefix(p, ptr+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-func isEmptyMap(v any) bool {
-	m, ok := v.(map[string]any)
-	return ok && len(m) == 0
-}
-
-// clash is true when the file holds a container where ptr is a value, or a
-// value where ptr needs a container; such a key is the user's and left alone.
-func clash(v view, ptr string) bool {
-	for p, val := range v.have {
-		if strings.HasPrefix(p, ptr+"/") || strings.HasPrefix(ptr, p+"/") && (v.fixed[p] || !isEmptyMap(val)) {
-			return true
-		}
-	}
-	return false
-}
-
-// insert adds w to the file and records it.
-func (m *merged) insert(c codec, w leaf) error {
-	out, created, err := c.add(m.data, w)
-	if err != nil {
-		return err
-	}
-	m.data, m.keys[w.ptr], m.plan[w.ptr] = out, w.val, w.val
-	if created != "" && !slices.Contains(m.sections, created) {
-		m.sections = append(m.sections, created)
-	}
-	return nil
-}
-
-// drop removes a key athome wrote and, deepest first, the containers around it
-// that athome created and that this leaves empty.
-func (m *merged) drop(c codec, ptr string) (err error) {
-	if m.data, err = c.del(m.data, ptr); err != nil {
-		return err
-	}
-	m.gone[ptr] = true
-	for _, sec := range slices.Clone(m.sections) {
-		root := sec == rootPtr
-		for at := ptr; at != ""; {
-			if at = parentPtr(at); !root && !(at == sec || strings.HasPrefix(at, sec+"/")) {
-				break
-			}
-			pruned, err := c.prune(m.data, at)
-			if err != nil {
-				return err
-			}
-			if !bytes.Equal(pruned, m.data) {
-				m.gone[at] = true
-			}
-			if (at == sec || root && at == "") && !bytes.Equal(pruned, m.data) {
-				m.sections = slices.DeleteFunc(m.sections, func(s string) bool { return s == sec })
-			}
-			m.data = pruned
-		}
-	}
-	return nil
-}
-
-func parentPtr(ptr string) string { return ptr[:strings.LastIndex(ptr, "/")] }
 
 func lineStart(data []byte, i int) int { return bytes.LastIndexByte(data[:i], '\n') + 1 }
 

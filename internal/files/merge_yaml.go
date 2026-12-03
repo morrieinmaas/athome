@@ -143,7 +143,7 @@ func (d *ydoc) mapping(m *yaml.Node, ptr string) {
 		}
 		val, err := yamlValue(v)
 		d.fail(err)
-		e.val, e.raw = norm(val), string(d.data[e.vs:e.ve])
+		e.val, e.raw, e.text = norm(val), string(d.data[e.vs:e.ve]), linesText(d.data, e.ls, e.le)
 		d.ents = append(d.ents, e)
 	}
 }

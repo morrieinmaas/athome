@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -22,7 +24,7 @@ func TestShippedFragmentsMerge(t *testing.T) {
 			if err != nil {
 				t.Fatalf("fragment does not parse: %v", err)
 			}
-			m, err := mergeKeys(sp.c, nil, want, nil, nil)
+			m, err := mergeKeys(sp.c, nil, want, record{})
 			if err != nil {
 				t.Fatalf("merge into an empty file: %v", err)
 			}
@@ -33,11 +35,11 @@ func TestShippedFragmentsMerge(t *testing.T) {
 			if !reflect.DeepEqual(leafValues(got), leafValues(want)) {
 				t.Errorf("merged values differ\n%s", m.data)
 			}
-			again, err := mergeKeys(sp.c, m.data, want, m.keys, m.sections)
+			again, err := mergeKeys(sp.c, m.data, want, m.record)
 			if err != nil || string(again.data) != string(m.data) || len(again.notes) > 0 {
 				t.Errorf("second merge changed the file or reported: %v %q", err, again.notes)
 			}
-			back, err := mergeKeys(sp.c, m.data, nil, m.keys, m.sections)
+			back, err := mergeKeys(sp.c, m.data, nil, m.record)
 			if left, lerr := sp.c.leaves(back.data); err != nil || lerr != nil || len(left) != 0 {
 				t.Errorf("undo left %q (%v)", back.data, err)
 			}
@@ -62,11 +64,11 @@ func TestNoFinalNewlineRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m, err := mergeKeys(c.c, []byte(c.in), want, nil, nil)
+		m, err := mergeKeys(c.c, []byte(c.in), want, record{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		back, err := mergeKeys(c.c, m.data, nil, m.keys, m.sections)
+		back, err := mergeKeys(c.c, m.data, nil, m.record)
 		if err != nil || string(back.data) != c.in {
 			t.Errorf("%q + %q: merged %q, undone %q (%v)", c.in, c.frag, m.data, back.data, err)
 		}
@@ -86,7 +88,7 @@ func (panicking) add([]byte, leaf) ([]byte, string, error) { panic("boom") }
 
 func TestCodecPanicLeavesTheFileAlone(t *testing.T) {
 	want := []leaf{{ptr: "/b", val: 2.0, raw: "2"}}
-	m, err := mergeKeys(panicking{tomlCodec}, []byte("a = 1\n"), want, nil, nil)
+	m, err := mergeKeys(panicking{tomlCodec}, []byte("a = 1\n"), want, record{})
 	if err == nil || len(m.data) != 0 || mergeFailure("f", err) != "could not merge: f: editing panicked: boom" {
 		t.Errorf("mergeKeys = %v, %v", m, err)
 	}
@@ -137,7 +139,7 @@ func TestPostConditionRefusesADamagingCodec(t *testing.T) {
 		{"damage to an unchanged recorded key", meddling{codec: tomlCodec, onSet: func(b []byte) []byte { return bytes.Replace(b, []byte("keep = 5"), []byte("keep = 6"), 1) }, onDel: identity}, append(one, leaf{ptr: "/keep", val: norm(5), raw: "5"}), map[string]any{"/a": norm(1), "/keep": norm(5)}},
 	}
 	for _, c := range cases {
-		m, err := mergeKeys(c.codec, []byte(in), c.want, c.keys, nil)
+		m, err := mergeKeys(c.codec, []byte(in), c.want, record{keys: c.keys, lines: splitLines([]byte(in))})
 		if err == nil || m.data != nil {
 			t.Errorf("%s: mergeKeys = %q, %v; want an error and no data", c.name, m.data, err)
 		}
@@ -147,12 +149,12 @@ func TestPostConditionRefusesADamagingCodec(t *testing.T) {
 // Values are compared by their digits and bytes, not through float64 or UTF-8.
 func TestComparisonKeepsDigitsAndBytes(t *testing.T) {
 	want := []leaf{{ptr: "/a", val: norm(1), raw: "1"}}
-	m, err := mergeKeys(tomlCodec, []byte("a = 9007199254740993\n"), want, map[string]any{"/a": norm(9007199254740992)}, nil)
+	m, err := mergeKeys(tomlCodec, []byte("a = 9007199254740993\n"), want, record{keys: map[string]any{"/a": norm(9007199254740992)}, lines: []string{"a = 9007199254740992"}})
 	if err != nil || string(m.data) != "a = 9007199254740993\n" || len(m.notes) != 1 {
 		t.Errorf("big integer: %q %v %v, want kept", m.data, m.notes, err)
 	}
 	want = []leaf{{ptr: "/s/a", val: "z", raw: "z"}}
-	m, err = mergeKeys(iniCodec, []byte("[s]\na = \xff\n"), want, map[string]any{"/s/a": "\xfe"}, nil)
+	m, err = mergeKeys(iniCodec, []byte("[s]\na = \xff\n"), want, record{keys: map[string]any{"/s/a": "\xfe"}, lines: []string{"a = \xfe"}})
 	if err != nil || string(m.data) != "[s]\na = \xff\n" || len(m.notes) != 1 {
 		t.Errorf("invalid UTF-8: %q %v %v, want kept", m.data, m.notes, err)
 	}
@@ -163,8 +165,32 @@ func TestComparisonKeepsDigitsAndBytes(t *testing.T) {
 func TestPostConditionSeesAChangedFlowValue(t *testing.T) {
 	c := meddling{codec: yamlCodec, onSet: identity, onDel: identity}
 	c.onAdd = func(b []byte) []byte { return bytes.Replace(b, []byte("[1, 2]"), []byte("[1, 3]"), 1) }
-	m, err := mergeKeys(c, []byte("a: [1, 2]\n"), []leaf{{ptr: "/b", val: norm(2), raw: "2"}}, nil, nil)
+	m, err := mergeKeys(c, []byte("a: [1, 2]\n"), []leaf{{ptr: "/b", val: norm(2), raw: "2"}}, record{})
 	if err == nil || m.data != nil {
 		t.Errorf("mergeKeys = %q, %v; want an error and no data", m.data, err)
+	}
+}
+
+func TestDiffLines(t *testing.T) {
+	for _, c := range [][2]string{{"a b c", "a x c"}, {"a b c", "b c"}, {"a b c", "a b c d"}, {"", "a"}, {"a", ""}, {"a b c d e", "b d f"}, {"a a a", "a a"}, {"x", "x"}} {
+		a, b := strings.Fields(c[0]), strings.Fields(c[1])
+		del, ins, ok := diffLines(a, b)
+		if !ok {
+			t.Fatalf("%q -> %q: gave up", c[0], c[1])
+		}
+		var kept, common []string
+		for i, l := range a {
+			if !slices.Contains(del, i) {
+				kept = append(kept, l)
+			}
+		}
+		for i, l := range b {
+			if !slices.Contains(ins, i) {
+				common = append(common, l)
+			}
+		}
+		if !slices.Equal(kept, common) {
+			t.Errorf("%q -> %q: the lines a keeps %q are not the lines b keeps %q", c[0], c[1], kept, common)
+		}
 	}
 }

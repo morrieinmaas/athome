@@ -60,8 +60,31 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 		return v, true
 	}
 	refBefore, hasRef := refOf(in)
+	_, json := c.(jsoncC)
+	lineKey := func(l string) string {
+		if json {
+			return strings.TrimRight(strings.TrimSpace(l), ",")
+		}
+		return l
+	}
+	// keptLines is the line rule: every line the file started with is still there.
+	keptLines := func(data []byte) {
+		t.Helper()
+		have := map[string]int{}
+		for _, l := range splitLines(data) {
+			have[lineKey(l)]++
+		}
+		for _, l := range splitLines(in) {
+			if k := lineKey(l); !blankLine(l) {
+				if have[k]--; have[k] < 0 {
+					t.Fatalf("the user's line %q is gone\nin  %q\nout %q", l, in, data)
+				}
+			}
+		}
+	}
 	userIntact := func(data []byte, ours ...map[string]any) {
 		t.Helper()
+		keptLines(data)
 		got := read(data)
 		refAfter, _ := refOf(data)
 	next:
@@ -75,7 +98,7 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 			if !there && isEmptyMap(l.val) && slices.ContainsFunc(slices.Collect(maps.Keys(got)), func(p string) bool { return strings.HasPrefix(p, l.ptr+"/") }) {
 				continue // an empty object that was filled
 			}
-			same := there && o.raw == l.raw
+			same := there && (hasRef || o.raw == l.raw) // the source text, where no decoder reads the value
 			if hasRef {
 				bv, bok := refAt(refBefore, l.ptr)
 				av, aok := refAt(refAfter, l.ptr)
@@ -95,7 +118,7 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 			}
 		}
 	}
-	m, err := mergeKeys(c, in, frag(first), nil, nil)
+	m, err := mergeKeys(c, in, frag(first), record{})
 	if err != nil {
 		return // a failed merge writes nothing
 	}
@@ -108,8 +131,8 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 			data, edited = out, ptr
 		}
 	}
-	last := merged{data: data, keys: m.keys, sections: m.sections}
-	if m2, err := mergeKeys(c, data, frag(second), m.keys, m.sections); err == nil {
+	last := merged{data: data, record: m.record}
+	if m2, err := mergeKeys(c, data, frag(second), m.record); err == nil {
 		userIntact(m2.data, m.keys, m2.keys)
 		recorded(m2.data, m2.keys, m.keys)
 		if edited != "" {
@@ -119,7 +142,7 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 		}
 		last = m2
 	}
-	back, err := mergeKeys(c, last.data, nil, last.keys, last.sections)
+	back, err := mergeKeys(c, last.data, nil, last.record)
 	if err != nil {
 		t.Fatalf("undo failed: %v\nin  %q\nmid %q", err, in, last.data)
 	}

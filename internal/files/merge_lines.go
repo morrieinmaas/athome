@@ -1,6 +1,8 @@
 package files
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -34,65 +36,153 @@ func blankLine(l string) bool { return strings.TrimSpace(l) == "" }
 // follows a member, which an add or a delete of the next member moves.
 func (m *merged) lineKey(l string) string {
 	if m.json {
-		return strings.TrimRight(strings.TrimSpace(l), ",")
+		return strings.TrimRight(l, ", \t")
 	}
 	return l
 }
 
-// owns is true when every line of the text is one athome wrote.
-func (m *merged) owns(text string) bool {
+// owns is true when every line of the text is one athome wrote for ptr.
+func (m *merged) owns(ptr, text string) bool {
 	for _, l := range splitLines([]byte(text)) {
-		if !blankLine(l) && !slices.ContainsFunc(m.lines, func(o string) bool { return m.lineKey(o) == m.lineKey(l) }) {
+		if !blankLine(l) && m.indexOf(ptr, l) < 0 {
 			return false
 		}
 	}
 	return true
 }
 
-// write makes out the file, if the guard allows it: each original line the edit
-// removes or changes is a blank line or one of athome's (which then leaves the
-// record), and each line it adds is athome's from now on. A JSON line that only
-// gained or lost a trailing comma is the user's line still.
-func (m *merged) write(out []byte) error {
+// indexOf is where the line is among the lines athome wrote for ptr, or -1.
+func (m *merged) indexOf(ptr, line string) int {
+	return slices.IndexFunc(m.lines[ptr], func(o string) bool { return m.lineKey(o) == m.lineKey(line) })
+}
+
+// forget takes back the lines athome wrote for ptr: the key is the user's now.
+func (m *merged) forget(ptr string) { delete(m.lines, ptr) }
+
+func (m *merged) wrote(ptr string, lines ...string) {
+	if len(lines) > 0 {
+		m.lines[ptr] = append(m.lines[ptr], lines...)
+	}
+}
+
+// guard decides an edit of the file to out, by lines. Each original line the
+// edit removes or changes must be blank or one of the lines athome wrote for one
+// of the pointers (and, when span is given, lie on the lines [lo, hi) of the
+// pointer being edited); it leaves the record. A JSON line that only gained or
+// lost a trailing comma is the user's line still. It returns the lines the edit
+// adds, which the caller records for their pointers.
+func (m *merged) guard(out []byte, pointers []string, span *[2]int) (added []string, err error) {
 	a, b := splitLines(m.data), splitLines(out)
 	del, ins, ok := diffLines(a, b)
 	if !ok {
-		return fmt.Errorf("the edit changes more than %d lines", maxEdits)
+		return nil, fmt.Errorf("the edit changes more than %d lines", maxEdits)
 	}
-	commaOnly := map[string]int{} // added lines by their comma-less key, for a changed comma
+	commaOnly := map[string]int{} // added lines by their comma-less key
 	if m.json {
 		for _, i := range ins {
 			commaOnly[m.lineKey(b[i])]++
 		}
 	}
-	userAdded := map[string]int{}
+	moved := map[string]int{}
 	for _, r := range del {
 		line := a[r]
-		if blankLine(line) {
-			continue
-		}
-		if i := slices.IndexFunc(m.lines, func(o string) bool { return o == line }); i >= 0 {
-			m.lines = slices.Delete(m.lines, i, i+1)
-			continue
-		}
-		if k := m.lineKey(line); m.json && commaOnly[k] > 0 {
+		switch k := m.lineKey(line); {
+		case blankLine(line):
+		case (span == nil || r >= span[0] && r < span[1]) && m.consume(pointers, line):
+		case m.json && commaOnly[k] > 0:
 			commaOnly[k]--
-			userAdded[k]++
-			continue
+			moved[k]++
+		default:
+			return nil, fmt.Errorf("line %d is not one athome wrote for %s", r+1, strings.Join(pointers, ", "))
 		}
-		return fmt.Errorf("line %d is not one athome wrote", r+1)
 	}
 	for _, i := range ins {
-		if k := m.lineKey(b[i]); !blankLine(b[i]) {
-			if userAdded[k] > 0 {
-				userAdded[k]--
-				continue
-			}
-			m.lines = append(m.lines, b[i])
+		if k := m.lineKey(b[i]); blankLine(b[i]) {
+		} else if moved[k] > 0 {
+			moved[k]--
+		} else {
+			added = append(added, b[i])
 		}
 	}
 	m.data = out
+	return added, nil
+}
+
+// consume takes the line out of the lines athome wrote for the first pointer
+// that has it.
+func (m *merged) consume(pointers []string, line string) bool {
+	for _, p := range pointers {
+		if i := m.indexOf(p, line); i >= 0 {
+			if m.lines[p] = slices.Delete(m.lines[p], i, i+1); len(m.lines[p]) == 0 {
+				delete(m.lines, p)
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// writeLeaf makes out the file for an edit of the value at ptr, which stays on
+// the lines it was on; the lines added are its own.
+func (m *merged) writeLeaf(c codec, out []byte, ptr string) error {
+	l, err := m.leafAt(c, ptr)
+	if err != nil {
+		return err
+	}
+	added, err := m.guard(out, []string{ptr}, &[2]int{l.line, l.line + len(splitLines([]byte(l.text)))})
+	m.wrote(ptr, added...)
+	return err
+}
+
+// writeInsert makes out the file for a new value at ptr, which removes no line:
+// the lines of the value are its own, any other line added (a header or brace of
+// a container athome made) belongs to the container named created.
+func (m *merged) writeInsert(c codec, out []byte, ptr, created string) error {
+	added, err := m.guard(out, nil, &[2]int{})
+	if err != nil {
+		return err
+	}
+	l, err := leafIn(c, out, ptr)
+	if err != nil {
+		return err
+	}
+	own := splitLines([]byte(l.text))
+	for _, line := range added {
+		if i := slices.Index(own, line); i >= 0 {
+			own = slices.Delete(own, i, i+1)
+			m.wrote(ptr, line)
+		} else {
+			m.wrote(cmp.Or(created, ptr), line)
+		}
+	}
 	return nil
+}
+
+// writePrune makes out the file for the removal of an emptied container, whose
+// lines are its own or those of the container athome made around it.
+func (m *merged) writePrune(out []byte, at string) error {
+	pointers := []string{at}
+	for _, sec := range m.sections {
+		if sec == rootPtr || at == sec || strings.HasPrefix(at, sec+"/") {
+			pointers = append(pointers, sec)
+		}
+	}
+	_, err := m.guard(out, pointers, nil)
+	return err
+}
+
+// leafAt is the value at ptr in the file as it is now.
+func (m *merged) leafAt(c codec, ptr string) (leaf, error) { return leafIn(c, m.data, ptr) }
+
+func leafIn(c codec, data []byte, ptr string) (leaf, error) {
+	ls, err := leavesOf(c, data)
+	if err != nil {
+		return leaf{}, err
+	}
+	if i := slices.IndexFunc(ls, func(l leaf) bool { return l.ptr == ptr }); i >= 0 {
+		return ls[i], nil
+	}
+	return leaf{}, errors.New("no such key: " + ptr)
 }
 
 // diffLines is the lines of a that are gone from b and the lines of b that are

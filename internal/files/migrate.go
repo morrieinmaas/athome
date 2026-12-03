@@ -216,7 +216,7 @@ func (m *migrator) seedMerge() error {
 			if err != nil {
 				continue // the sync reports a file that does not parse
 			}
-			t.Keys, t.Lines = leafValues(have), splitLines(b)
+			t.Keys, t.Lines = leafValues(have), leafLines(have)
 		}
 		m.did = true
 		m.st.Targets[sp.rel] = t

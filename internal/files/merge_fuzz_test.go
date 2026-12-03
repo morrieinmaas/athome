@@ -63,7 +63,7 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 	_, json := c.(jsoncC)
 	lineKey := func(l string) string {
 		if json {
-			return strings.TrimRight(strings.TrimSpace(l), ",")
+			return strings.TrimRight(l, ", \t")
 		}
 		return l
 	}
@@ -125,21 +125,54 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 	userIntact(m.data, m.keys)
 	recorded(m.data, m.keys, nil)
 	data, edited := m.data, ""
+	var editedLeaf leaf
+	var editedRef any
 	if mode%3 != 0 && len(m.keys) > 0 {
 		ptr := slices.Sorted(maps.Keys(m.keys))[0]
 		if out, ok := userEdit(c, data, ptr, mode%3 == 2); ok {
-			data, edited = out, ptr
+			data, edited, editedLeaf = out, ptr, read(out)[ptr]
+			if hasRef {
+				doc, _ := refOf(out)
+				editedRef, _ = refAt(doc, ptr)
+			}
+		}
+	}
+	// editKept: what the user edited stays as they left it: the value, the lines,
+	// and what the reference decoder reads; a deleted key stays deleted.
+	editKept := func(after []byte) {
+		t.Helper()
+		if edited == "" {
+			return
+		}
+		o, there := read(after)[edited]
+		if there != (mode%3 == 1) {
+			t.Fatalf("the user's edit of %s (mode %d) was undone\nin  %q\nout %q", edited, mode, in, after)
+		}
+		if !there {
+			return
+		}
+		have := map[string]int{}
+		for _, l := range splitLines(after) {
+			have[lineKey(l)]++
+		}
+		for _, l := range splitLines([]byte(editedLeaf.text)) {
+			if have[lineKey(l)]--; have[lineKey(l)] < 0 {
+				t.Fatalf("the user's edited line %q of %s is gone\nin  %q\nout %q", l, edited, in, after)
+			}
+		}
+		if doc, _ := refOf(after); hasRef {
+			if v, _ := refAt(doc, edited); !reflect.DeepEqual(v, editedRef) {
+				t.Fatalf("the user's edited value of %s changed to %v\nin  %q\nout %q", edited, v, in, after)
+			}
+		} else if o.raw != editedLeaf.raw {
+			t.Fatalf("the user's edited value of %s changed\nin  %q\nout %q", edited, in, after)
 		}
 	}
 	last := merged{data: data, record: m.record}
 	if m2, err := mergeKeys(c, data, frag(second), m.record); err == nil {
 		userIntact(m2.data, m.keys, m2.keys)
 		recorded(m2.data, m2.keys, m.keys)
-		if edited != "" {
-			if _, there := read(m2.data)[edited]; there != (mode%3 == 1) {
-				t.Fatalf("the user's edit of %s (mode %d) was undone\nin  %q\nout %q", edited, mode, in, m2.data)
-			}
-		}
+		editKept(m2.data)
 		last = m2
 	}
 	back, err := mergeKeys(c, last.data, nil, last.record)
@@ -147,6 +180,7 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 		t.Fatalf("undo failed: %v\nin  %q\nmid %q", err, in, last.data)
 	}
 	userIntact(back.data)
+	editKept(back.data)
 	if edited == "" && !bytes.Equal(back.data, in) {
 		t.Fatalf("undo gave %q\nin  %q\nmid %q", back.data, in, last.data)
 	}

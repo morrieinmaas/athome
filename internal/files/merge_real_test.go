@@ -139,7 +139,7 @@ func TestPostConditionRefusesADamagingCodec(t *testing.T) {
 		{"damage to an unchanged recorded key", meddling{codec: tomlCodec, onSet: func(b []byte) []byte { return bytes.Replace(b, []byte("keep = 5"), []byte("keep = 6"), 1) }, onDel: identity}, append(one, leaf{ptr: "/keep", val: norm(5), raw: "5"}), map[string]any{"/a": norm(1), "/keep": norm(5)}},
 	}
 	for _, c := range cases {
-		m, err := mergeKeys(c.codec, []byte(in), c.want, record{keys: c.keys, lines: splitLines([]byte(in))})
+		m, err := mergeKeys(c.codec, []byte(in), c.want, record{keys: c.keys, lines: ownedBy(c.keys, in)})
 		if err == nil || m.data != nil {
 			t.Errorf("%s: mergeKeys = %q, %v; want an error and no data", c.name, m.data, err)
 		}
@@ -149,12 +149,12 @@ func TestPostConditionRefusesADamagingCodec(t *testing.T) {
 // Values are compared by their digits and bytes, not through float64 or UTF-8.
 func TestComparisonKeepsDigitsAndBytes(t *testing.T) {
 	want := []leaf{{ptr: "/a", val: norm(1), raw: "1"}}
-	m, err := mergeKeys(tomlCodec, []byte("a = 9007199254740993\n"), want, record{keys: map[string]any{"/a": norm(9007199254740992)}, lines: []string{"a = 9007199254740992"}})
+	m, err := mergeKeys(tomlCodec, []byte("a = 9007199254740993\n"), want, record{keys: map[string]any{"/a": norm(9007199254740992)}, lines: map[string][]string{"/a": {"a = 9007199254740992"}}})
 	if err != nil || string(m.data) != "a = 9007199254740993\n" || len(m.notes) != 1 {
 		t.Errorf("big integer: %q %v %v, want kept", m.data, m.notes, err)
 	}
 	want = []leaf{{ptr: "/s/a", val: "z", raw: "z"}}
-	m, err = mergeKeys(iniCodec, []byte("[s]\na = \xff\n"), want, record{keys: map[string]any{"/s/a": "\xfe"}, lines: []string{"a = \xfe"}})
+	m, err = mergeKeys(iniCodec, []byte("[s]\na = \xff\n"), want, record{keys: map[string]any{"/s/a": "\xfe"}, lines: map[string][]string{"/s/a": {"a = \xfe"}}})
 	if err != nil || string(m.data) != "[s]\na = \xff\n" || len(m.notes) != 1 {
 		t.Errorf("invalid UTF-8: %q %v %v, want kept", m.data, m.notes, err)
 	}
@@ -193,4 +193,13 @@ func TestDiffLines(t *testing.T) {
 			t.Errorf("%q -> %q: the lines a keeps %q are not the lines b keeps %q", c[0], c[1], kept, common)
 		}
 	}
+}
+
+// ownedBy says every recorded pointer's lines are the lines of the file.
+func ownedBy(keys map[string]any, file string) map[string][]string {
+	lines := map[string][]string{}
+	for p := range keys {
+		lines[p] = splitLines([]byte(file))
+	}
+	return lines
 }

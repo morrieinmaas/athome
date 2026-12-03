@@ -10,12 +10,26 @@ import (
 )
 
 // record is what the state keeps of one merge target: the value athome last
-// wrote for each key, the containers it created, and the exact lines it wrote.
-// A line that is not in lines is the user's, whatever key it is on.
+// wrote for each key, the containers it created, and the exact lines it wrote
+// for each pointer (a container's header and braces under its own). A line that
+// athome did not write for the pointer being edited is the user's, even when
+// the same text is athome's elsewhere.
 type record struct {
 	keys     map[string]any
 	sections []string
-	lines    []string
+	lines    map[string][]string
+}
+
+func (r record) clone() record {
+	lines := make(map[string][]string, len(r.lines))
+	for p, ls := range r.lines {
+		lines[p] = slices.Clone(ls)
+	}
+	keys := maps.Clone(r.keys)
+	if keys == nil {
+		keys = map[string]any{}
+	}
+	return record{keys: keys, sections: slices.Clone(r.sections), lines: lines}
 }
 
 // merged is the result of one key merge over a file.
@@ -45,11 +59,7 @@ func mergeKeys(c codec, data []byte, want []leaf, rec record) (m merged, err err
 		return merged{}, err
 	}
 	_, isJSON := c.(jsoncC)
-	m = merged{data: data, plan: map[string]any{}, gone: map[string]bool{}, json: isJSON,
-		record: record{keys: maps.Clone(rec.keys), sections: slices.Clone(rec.sections), lines: slices.Clone(rec.lines)}}
-	if m.keys == nil {
-		m.keys = map[string]any{}
-	}
+	m = merged{data: data, plan: map[string]any{}, gone: map[string]bool{}, json: isJSON, record: rec.clone()}
 	wanted := map[string]bool{}
 	for _, w := range want {
 		if w.fixed {
@@ -79,6 +89,9 @@ func mergeKeys(c codec, data []byte, want []leaf, rec record) (m merged, err err
 	if len(m.sections) == 0 {
 		m.sections = nil
 	}
+	if len(m.lines) == 0 {
+		m.lines = nil
+	}
 	return m, nil
 }
 
@@ -106,12 +119,13 @@ func (m *merged) dropUnwanted(c codec, cur []leaf, wanted map[string]bool) error
 		if wanted[ptr] {
 			continue
 		}
-		if have, there := v.have[ptr]; there && !v.fixed[ptr] && reflect.DeepEqual(have, m.keys[ptr]) && m.owns(v.text[ptr]) {
+		if have, there := v.have[ptr]; there && !v.fixed[ptr] && reflect.DeepEqual(have, m.keys[ptr]) && m.owns(ptr, v.text[ptr]) {
 			if err := m.drop(c, ptr); err != nil {
 				return err
 			}
 		}
 		delete(m.keys, ptr)
+		m.forget(ptr)
 	}
 	return nil
 }
@@ -134,13 +148,16 @@ func (m *merged) apply(c codec, v view, keys map[string]any, w leaf) error {
 		err = m.insert(c, w)
 	case !there:
 		m.notes = append(m.notes, noteRemoved+w.ptr)
+		m.forget(w.ptr)
 	case !recorded:
-	case reflect.DeepEqual(have, rec) && m.owns(v.text[w.ptr]):
+	case reflect.DeepEqual(have, rec) && m.owns(w.ptr, v.text[w.ptr]):
 		err = m.update(c, w, have)
-	case reflect.DeepEqual(have, w.val):
-		m.keys[w.ptr] = w.val
+	case reflect.DeepEqual(have, w.val): // the user's value is the wanted one, and stays theirs
+		delete(m.keys, w.ptr)
+		m.forget(w.ptr)
 	default:
 		m.notes = append(m.notes, noteKept+w.ptr)
+		m.forget(w.ptr)
 	}
 	if errors.Is(err, errClash) {
 		m.notes, err = append(m.notes, noteKept+w.ptr), nil
@@ -156,7 +173,7 @@ func (m *merged) update(c codec, w leaf, have any) error {
 		if err != nil {
 			return err
 		}
-		if err := m.write(out); err != nil {
+		if err := m.writeLeaf(c, out, w.ptr); err != nil {
 			return err
 		}
 		m.plan[w.ptr] = w.val
@@ -171,7 +188,7 @@ func (m *merged) insert(c codec, w leaf) error {
 	if err != nil {
 		return err
 	}
-	if err := m.write(out); err != nil {
+	if err := m.writeInsert(c, out, w.ptr, created); err != nil {
 		return err
 	}
 	m.keys[w.ptr], m.plan[w.ptr] = w.val, w.val
@@ -188,7 +205,7 @@ func (m *merged) drop(c codec, ptr string) error {
 	if err != nil {
 		return err
 	}
-	if err := m.write(out); err != nil {
+	if err := m.writeLeaf(c, out, ptr); err != nil {
 		return err
 	}
 	m.gone[ptr] = true
@@ -205,7 +222,7 @@ func (m *merged) drop(c codec, ptr string) error {
 			if string(pruned) == string(m.data) {
 				continue
 			}
-			if err := m.write(pruned); err != nil {
+			if err := m.writePrune(pruned, at); err != nil {
 				return err
 			}
 			m.gone[at] = true

@@ -83,6 +83,7 @@ func (jsoncC) leaves(data []byte) (out []leaf, err error) {
 	if err != nil || d.root == nil {
 		return nil, err
 	}
+	ix := newLineIndex(d.body)
 	var walk func(o *hujson.Object, ptr string) error
 	walk = func(o *hujson.Object, ptr string) error {
 		for _, m := range o.Members {
@@ -97,8 +98,8 @@ func (jsoncC) leaves(data []byte) (out []leaf, err error) {
 			if err != nil {
 				return err
 			}
-			text := linesText(d.body, m.Name.StartOffset, m.Value.EndOffset)
-			out = append(out, leaf{ptr: p, val: norm(val), raw: string(hujson.Value{Value: m.Value.Value}.Pack()), text: text})
+			text, line := ix.at(d.body, m.Name.StartOffset, m.Value.EndOffset)
+			out = append(out, leaf{ptr: p, val: norm(val), raw: string(hujson.Value{Value: m.Value.Value}.Pack()), text: text, line: line})
 		}
 		return nil
 	}

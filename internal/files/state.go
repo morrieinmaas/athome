@@ -27,16 +27,16 @@ type State struct {
 
 // Target is the state of one user file, keyed by its path relative to $HOME.
 type Target struct {
-	Include   string            `json:"include,omitempty"` // never, added, declined or legacy
-	Created   bool              `json:"created"`
-	UserAdded bool              `json:"userAdded,omitempty"`
-	IncludeIf map[string]string `json:"includeIf,omitempty"`
-	Added     []string          `json:"added,omitempty"`
-	Sections  []string          `json:"addedSections,omitempty"` // aws sections, or merge containers, athome added whole
-	Keys      map[string]any    `json:"keys,omitempty"`          // merge target: pointer -> the value athome last wrote
-	Adopt     bool              `json:"adopt,omitempty"`         // merge target edited before A2: seed Keys at the next sync
-	Backed    bool              `json:"backedUp,omitempty"`      // merge target: the original is in a backup folder
-	Lines     []string          `json:"lines,omitempty"`         // merge target: the exact lines athome wrote
+	Include   string              `json:"include,omitempty"` // never, added, declined or legacy
+	Created   bool                `json:"created"`
+	UserAdded bool                `json:"userAdded,omitempty"`
+	IncludeIf map[string]string   `json:"includeIf,omitempty"`
+	Added     []string            `json:"added,omitempty"`
+	Sections  []string            `json:"addedSections,omitempty"` // aws sections, or merge containers, athome added whole
+	Keys      map[string]any      `json:"keys,omitempty"`          // merge target: pointer -> the value athome last wrote
+	Adopt     bool                `json:"adopt,omitempty"`         // merge target edited before A2: seed Keys at the next sync
+	Backed    bool                `json:"backedUp,omitempty"`      // merge target: the original is in a backup folder
+	Lines     map[string][]string `json:"lines,omitempty"`         // merge target: the exact lines athome wrote, by pointer
 }
 
 func statePath(home string) string {

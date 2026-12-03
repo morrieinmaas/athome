@@ -8,6 +8,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -21,6 +22,7 @@ type leaf struct {
 	raw   string
 	fixed bool   // read for comparing only: never edited (YAML flow style)
 	text  string // the source lines of the entry, as found
+	line  int    // the number of the first of them
 }
 
 // codec reads and splices one file format. leaves lists the values in document
@@ -186,6 +188,24 @@ func leavesOf(c codec, data []byte) (ls []leaf, err error) {
 		seen[l.ptr] = true
 	}
 	return ls, nil
+}
+
+// lineIndex holds the offset where each line of a file starts.
+type lineIndex []int
+
+func newLineIndex(data []byte) lineIndex {
+	ix := lineIndex{0}
+	for i, c := range data {
+		if c == '\n' {
+			ix = append(ix, i+1)
+		}
+	}
+	return ix
+}
+
+// at is the text of the lines data[from:to] sits on, and the number of the first.
+func (ix lineIndex) at(data []byte, from, to int) (string, int) {
+	return linesText(data, from, to), sort.SearchInts(ix, from+1) - 1
 }
 
 // linesText is the text of the lines that data[from:to] sits on, without the

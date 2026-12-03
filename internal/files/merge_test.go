@@ -46,7 +46,15 @@ func (f *fx) mergeLines(rel, frag, in, desired, keys string, lines []string) str
 	}
 	f.write(frag, desired)
 	if keys != "" {
-		js, _ := json.Marshal(lines)
+		var recorded map[string]any
+		if err := json.Unmarshal([]byte(keys), &recorded); err != nil {
+			f.t.Fatal(err)
+		}
+		owned := map[string][]string{}
+		for p := range recorded {
+			owned[p] = lines
+		}
+		js, _ := json.Marshal(owned)
 		f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":%s,"lines":%s}}}`, rel, keys, js))
 	}
 	f.sync()

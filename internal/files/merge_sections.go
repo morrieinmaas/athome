@@ -32,6 +32,7 @@ type secDoc struct {
 	firstHdr int      // start of the first header line; the file's length when none
 	arrays   []string // arrays of tables, which are not merged
 	data     []byte
+	ix       lineIndex
 }
 
 // secBuilder collects a secDoc while a format's scanner walks the file.
@@ -42,7 +43,7 @@ type secBuilder struct {
 }
 
 func newSecBuilder(data []byte) *secBuilder {
-	return &secBuilder{doc: &secDoc{tables: map[string]*secTable{}, rootEnd: -1, firstHdr: len(data), data: data}}
+	return &secBuilder{doc: &secDoc{tables: map[string]*secTable{}, rootEnd: -1, firstHdr: len(data), data: data, ix: newLineIndex(data)}}
 }
 
 func (b *secBuilder) closeTable(at int) {
@@ -72,7 +73,8 @@ func (b *secBuilder) entry(parts []string, val any, vs, ve, ls, le int) {
 		return
 	}
 	l := secLeaf{vs: vs, ve: ve, ls: ls, le: le, tbl: b.cur}
-	l.ptr, l.val, l.raw, l.text = b.cur+ptrOf(parts), norm(val), string(b.doc.data[vs:ve]), linesText(b.doc.data, ls, le)
+	l.ptr, l.val, l.raw = b.cur+ptrOf(parts), norm(val), string(b.doc.data[vs:ve])
+	l.text, l.line = b.doc.ix.at(b.doc.data, ls, le)
 	b.doc.leaves = append(b.doc.leaves, l)
 	if t := b.doc.tables[b.cur]; t != nil {
 		t.last = le

@@ -50,19 +50,27 @@ func leafValues(ls []leaf) map[string]any {
 	return m
 }
 
+// leafLines is the lines each value is written on, by pointer.
+func leafLines(ls []leaf) map[string][]string {
+	lines := map[string][]string{}
+	for _, l := range ls {
+		lines[l.ptr] = splitLines([]byte(l.text))
+	}
+	return lines
+}
+
 // adopt is the seeding of a file that was edited before athome gave up writing
 // it: a key whose value is already athome's desired one becomes athome's, with
 // its lines as found; any other key the user holds is theirs and is reported.
-func adopt(have, want []leaf) (keys map[string]any, lines, notes []string) {
+func adopt(have, want []leaf) (keys map[string]any, lines map[string][]string, notes []string) {
 	cur := map[string]leaf{}
 	for _, l := range have {
 		cur[l.ptr] = l
 	}
-	keys = map[string]any{}
+	keys, lines = map[string]any{}, map[string][]string{}
 	for _, w := range want {
 		if l, there := cur[w.ptr]; there && reflect.DeepEqual(l.val, w.val) {
-			keys[w.ptr] = w.val
-			lines = append(lines, splitLines([]byte(l.text))...)
+			keys[w.ptr], lines[w.ptr] = w.val, splitLines([]byte(l.text))
 		} else if there {
 			notes = append(notes, noteKept+w.ptr)
 		}

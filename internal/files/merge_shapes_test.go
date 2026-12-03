@@ -53,7 +53,7 @@ func TestWholeFileNoLongerWantedGoesToBackup(t *testing.T) {
 	f := newFx(t)
 	f.write(keymap, "[]\n")
 	f.write(keymapFr, "")
-	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":{"":"[]\n"},"lines":["[]"]}}}`, keymap))
+	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":{"":"[]\n"},"lines":{"":["[]"]}}}}`, keymap))
 	f.sync()
 	if f.exists(keymap) {
 		t.Error("the whole-file target is still there")
@@ -326,4 +326,27 @@ func TestJSONCRootKeepsTheUsersComments(t *testing.T) {
 			t.Errorf("after teardown = %q, want the comment kept and b gone", got)
 		}
 	}
+}
+
+// A user line that has the same text as a line athome wrote elsewhere is still
+// the user's: the lines athome wrote are recorded per pointer.
+func TestLinesAreRecordedPerPointer(t *testing.T) {
+	f := newFx(t)
+	f.write(starshipFr, "[s]\nx = 1\n[t]\nx = 2\n")
+	f.sync()
+	f.write(starship, strings.Replace(f.read(starship), "x = 1", "x = 2", 1)) // the user edits /s/x
+	f.write(starshipFr, "[s]\nx = 2\n[t]\nx = 2\n")
+	f.sync()
+	if _, ok := f.keys(starship)["/s/x"]; ok {
+		t.Error("the user's value was adopted as athome's")
+	}
+	f.write(starshipFr, "[s]\nx = 3\n[t]\nx = 2\n")
+	f.sync()
+	if got := f.read(starship); strings.Contains(got, "x = 3") {
+		t.Errorf("the user's line was overwritten: %q", got)
+	}
+	if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+		t.Fatal(err)
+	}
+	f.assertFile(starship, "[s]\nx = 2\n")
 }

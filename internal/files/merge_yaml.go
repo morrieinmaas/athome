@@ -33,7 +33,7 @@ type ycont struct{ indent, end int }
 
 type ydoc struct {
 	data  []byte
-	lines []int // offset of each line
+	lines lineIndex
 	ents  []yent
 	conts map[string]ycont
 	err   error
@@ -44,12 +44,7 @@ type yamlC struct{}
 var yamlCodec yamlC
 
 func parseYAML(data []byte) (*ydoc, error) {
-	d := &ydoc{data: data, conts: map[string]ycont{"": {end: len(data)}}, lines: []int{0}}
-	for i, c := range data {
-		if c == '\n' {
-			d.lines = append(d.lines, i+1)
-		}
-	}
+	d := &ydoc{data: data, conts: map[string]ycont{"": {end: len(data)}}, lines: newLineIndex(data)}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
@@ -143,7 +138,8 @@ func (d *ydoc) mapping(m *yaml.Node, ptr string) {
 		}
 		val, err := yamlValue(v)
 		d.fail(err)
-		e.val, e.raw, e.text = norm(val), string(d.data[e.vs:e.ve]), linesText(d.data, e.ls, e.le)
+		e.val, e.raw = norm(val), string(d.data[e.vs:e.ve])
+		e.text, e.line = d.lines.at(d.data, e.ls, e.le)
 		d.ents = append(d.ents, e)
 	}
 }

@@ -54,8 +54,10 @@ func firstArg(arg string) string {
 
 func (batC) leaves(data []byte) ([]leaf, error) {
 	var out []leaf
+	ix := newLineIndex(data)
 	for _, l := range scanBat(data) {
-		out = append(out, leaf{ptr: l.ptr, val: l.text, raw: l.text, text: linesText(data, l.ls, l.le)})
+		text, line := ix.at(data, l.ls, l.le)
+		out = append(out, leaf{ptr: l.ptr, val: l.text, raw: l.text, text: text, line: line})
 	}
 	return out, nil
 }

@@ -212,7 +212,7 @@ func (m *migrator) seedMerge() error {
 			if err != nil {
 				return err
 			}
-			have, err := sp.c.leaves(b)
+			have, err := leavesOf(sp.c, b)
 			if err != nil {
 				continue // the sync reports a file that does not parse
 			}

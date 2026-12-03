@@ -3,6 +3,7 @@ package files
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -35,6 +36,7 @@ const (
 	noteKept         = "kept your value: "
 	noteRemoved      = "removed by you: "
 	reportUnparsable = "could not parse: "
+	reportMerge      = "could not merge: "
 )
 
 // merged is the result of one key merge over a file.
@@ -75,22 +77,59 @@ func splice(data []byte, s, e int, text string) []byte {
 	return slices.Concat(data[:s], []byte(text), data[e:])
 }
 
-// lineBreak is the file's line ending: "\r\n" when its first line has one.
-func lineBreak(data []byte) string {
-	if i := bytes.IndexByte(data, '\n'); i > 0 && data[i-1] == '\r' {
-		return "\r\n"
-	}
-	return "\n"
-}
-
 // endsLine is true for an empty file and one whose last byte is a newline.
 func endsLine(data []byte) bool { return len(data) == 0 || data[len(data)-1] == '\n' }
+
+// cut removes data[s:e]. When that was the file's last line and it had no line
+// ending, the break athome added before it goes too, so removing what add put
+// at the end gives the original bytes back.
+func cut(data []byte, s, e int) []byte {
+	out := splice(data, s, e, "")
+	if e == len(data) && !endsLine(data) && bytes.HasSuffix(out, []byte("\n")) {
+		out = bytes.TrimSuffix(bytes.TrimSuffix(out, []byte("\n")), []byte("\r"))
+	}
+	return out
+}
+
+// tailText is text to insert at offset at, written for a file's last line: a
+// file with no final line ending keeps having none, and the break that ends its
+// last line comes first.
+func tailText(data []byte, at int, text, br string) string {
+	if at == len(data) && !endsLine(data) {
+		return br + strings.TrimSuffix(text, br)
+	}
+	return text
+}
+
+// parseError is a file or fragment the codec could not read.
+type parseError struct{ err error }
+
+func (e *parseError) Error() string { return e.err.Error() }
+func (e *parseError) Unwrap() error { return e.err }
+
+// leavesOf reads a file's values through its codec. A pointer that appears
+// twice (a repeated key) makes the file unparsable, as edits could not tell
+// which one they hit.
+func leavesOf(c codec, data []byte) ([]leaf, error) {
+	ls, err := c.leaves(data)
+	if err != nil {
+		return nil, &parseError{err}
+	}
+	seen := map[string]bool{}
+	for _, l := range ls {
+		if seen[l.ptr] {
+			return nil, &parseError{fmt.Errorf("repeated key %s", l.ptr)}
+		}
+		seen[l.ptr] = true
+	}
+	return ls, nil
+}
 
 // mergeKeys applies the merge rule per key path (spec, "Merge rule per key
 // path"): want is athome's desired values, keys what it last wrote. With no
 // want it undoes the keys still at their recorded value, which is teardown.
 func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections []string) (merged, error) {
-	cur, err := c.leaves(data)
+	cur, err := leavesOf(c, data)
 	if err != nil {
 		return merged{}, err
 	}
@@ -140,8 +179,8 @@ func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections 
 			return merged{}, err
 		}
 	}
-	if _, err := c.leaves(m.data); err != nil {
-		return merged{}, err
+	if _, err := leavesOf(c, m.data); err != nil {
+		return merged{}, fmt.Errorf("the merge would leave an unparsable file: %w", err)
 	}
 	if len(m.keys) == 0 {
 		m.keys = nil
@@ -250,3 +289,5 @@ func adopt(have, want []leaf) (keys map[string]any, notes []string) {
 	}
 	return keys, notes
 }
+
+func firstLine(s string) string { return strings.SplitN(s, "\n", 2)[0] }

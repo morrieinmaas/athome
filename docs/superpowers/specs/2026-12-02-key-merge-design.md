@@ -33,7 +33,9 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 - Different from its recorded value: kept; reported `kept your value: <pointer>`.
 - Recorded but deleted by the user: stays deleted; reported `removed by you: <pointer>`.
 - Recorded, still at its recorded value, and no longer desired: removed, and its record dropped.
-- Present but never recorded: never touched.
+- Present but never recorded: never touched. A value the user changed before the upgrade is not recorded either, so its `kept your value: <pointer>` appears on the first sync only.
+- A file in which one pointer appears twice (a repeated key) is unparsable.
+- A report names the file after the pointer, e.g. `kept your value: /add_newline (.config/starship.toml)`; `could not parse: <path>` is followed by the cause in brackets, and a failed edit reports `could not merge: <path>: <cause>`.
 - The file is backed up (A1's run folder) before athome's first edit of it.
 - An unparsable target is left untouched; reported `could not parse: <path>`; sync exits 0.
 
@@ -41,7 +43,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 
 - athome never re-serialises a file; it splices bytes at positions the parser reports.
 - Parser per format:
-  - TOML: `github.com/pelletier/go-toml/v2/unstable` (parser with positions);
+  - TOML: `github.com/pelletier/go-toml/v2` (`unstable` parser for positions, the decoder for values);
   - JSONC: `github.com/tailscale/hujson` (comments and trailing commas kept);
   - INI: a line scanner;
   - YAML: a line scanner for scalar keys in maps; a list is one value, replaced whole; no other YAML shape is merged.
@@ -53,7 +55,8 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
   - a YAML key goes after the last key of its map, at that map's indent.
 - Line endings follow the file (CRLF kept).
 - bat flags: one line per flag, keyed on the flag name; repeatable flags (`--map-syntax`) are keyed on the flag plus its first argument.
-- A whole-file target is replaced only when its recorded value equals the file; otherwise kept and reported.
+- A whole-file target is replaced only when its recorded value equals the file; otherwise kept and reported. One athome no longer wants (an empty fragment) moves to backup and is removed.
+- A file with no final line ending keeps none after an insertion, and gets its original bytes back when the key is removed.
 
 ### Migration seeding
 
@@ -87,7 +90,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 
 ## Test list
 
-Layers: `files`, `steps`, `status` and `teardown` are Go unit tests in `internal/<name>`; e2e is `test/e2e/verify-user-files.sh`.
+Layers: `files`, `status` and `teardown` are Go unit tests in `internal/<name>` (`TestSeedMatching` and `TestSeedEdited` live in `internal/files`, next to `Migrate` and `Sync`, which the `steps` call); e2e is `test/e2e/verify-user-files.sh`.
 
 - `files` `TestTOMLTopLevelAdd` (AC1): `theme = "x"\n[a]\nb = 1\n` with desired `add_newline = false` gives `theme = "x"\nadd_newline = false\n[a]\nb = 1\n`.
 - `files` `TestTOMLTableAdd` (AC1): `[a]\nb = 1\n\n[c]\n` with desired `a.d = 2` gives `[a]\nb = 1\nd = 2\n\n[c]\n`.
@@ -114,8 +117,8 @@ Layers: `files`, `steps`, `status` and `teardown` are Go unit tests in `internal
 - `files` `TestLarge` (E6): a 1 MB TOML file with nothing to change is byte-identical.
 - `files` `TestUnparsable` (AC10): `a = = 1\n` is unchanged, report `could not parse: .config/starship.toml`, exit 0.
 - `files` `TestFirstEditBackup` (AC6): the first edit of `starship.toml` puts the original under `backup/<ts>/.config/starship.toml`; a second edit adds none.
-- `steps` `TestSeedMatching` (AC9): `starship.toml` equal to its hash with `add_newline = false` seeds `/add_newline: false`; a sync with desired `true` writes `true`.
-- `steps` `TestSeedEdited` (AC9): an edited file with `add_newline = true` and `format = "x"`, desired `true` and `"y"`, seeds only `/add_newline`; `format` is reported kept.
+- `files` `TestSeedMatching` (AC9): `starship.toml` equal to its hash with `add_newline = false` seeds `/add_newline: false`; a sync with desired `true` writes `true`.
+- `files` `TestSeedEdited` (AC9): an edited file with `add_newline = true` and `format = "x"`, desired `true` and `"y"`, seeds only `/add_newline`; `format` is reported kept.
 - `status` `TestStatusMerge` (AC3, AC4, AC10): `reports` with the three merge lines prints each once.
 - `teardown` `TestTeardownMerge` (AC11): `theme = "x"\n` after a merge that added `add_newline` and teardown is `theme = "x"\n`.
 - e2e (AC3, AC9): apply A1, set `add_newline = true` in `~/.config/starship.toml`, apply A2; the value stays and `athome status` lists `kept your value: /add_newline`.

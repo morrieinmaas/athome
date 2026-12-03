@@ -75,7 +75,7 @@ func (s *session) unsyncMerge(sp mergeSpec, backup func(string) (string, error))
 
 // emptied is true for a file with no values left in it.
 func emptied(c codec, data []byte) bool {
-	left, err := c.leaves(data)
+	left, err := leavesOf(c, data)
 	return err == nil && len(left) == 0
 }
 
@@ -199,9 +199,9 @@ func stripAWS(lines, wanted, added, sections []string) []string {
 	sec := ""
 	touched := map[string]bool{}
 	for _, l := range lines {
-		if m := awsHeader.FindStringSubmatch(l); m != nil {
+		if m := iniHeader.FindStringSubmatch(l); m != nil {
 			sec = strings.TrimSpace(m[1])
-		} else if k, v, ok := awsKey(l); ok {
+		} else if k, v, ok := iniKey(l); ok {
 			id := strings.ToLower(sec + "/" + k)
 			if isAdded[id] && want[id] == v {
 				touched[sec] = true
@@ -214,14 +214,14 @@ func stripAWS(lines, wanted, added, sections []string) []string {
 		if !slices.Contains(sections, name) {
 			continue // the user's own section header stays
 		}
-		out = dropEmptySection(out, awsSectionAt(out, name), awsHeader.MatchString)
+		out = dropEmptySection(out, awsSectionAt(out, name), iniHeader.MatchString)
 	}
 	return out
 }
 
 func awsSectionAt(lines []string, name string) int {
 	return slices.IndexFunc(lines, func(l string) bool {
-		m := awsHeader.FindStringSubmatch(l)
+		m := iniHeader.FindStringSubmatch(l)
 		return m != nil && strings.TrimSpace(m[1]) == name
 	})
 }

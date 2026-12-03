@@ -43,3 +43,38 @@ func TestShippedFragmentsMerge(t *testing.T) {
 		})
 	}
 }
+
+// A file with no final line ending gets it back after athome's keys are removed.
+func TestNoFinalNewlineRoundTrip(t *testing.T) {
+	cases := []struct {
+		c        codec
+		in, frag string
+	}{
+		{tomlCodec, "x = 1", "a = 1\n[t]\nb = 2\n"},
+		{tomlCodec, "[t]\nx = 1", "[t]\nb = 2\n[u]\nc = 3\n"},
+		{iniCodec, "[s]\nx = 1", "[s]\nb = 2\n[u]\nc = 3\n"},
+		{yamlCodec, "x: 1", "a: 1\nm:\n  n: 2\n"},
+		{batCodec, "--x=1", "--y=2\n"},
+	}
+	for _, c := range cases {
+		want, err := leavesOf(c.c, []byte(c.frag))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := mergeKeys(c.c, []byte(c.in), want, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := mergeKeys(c.c, m.data, nil, m.keys, m.sections)
+		if err != nil || string(back.data) != c.in {
+			t.Errorf("%q + %q: merged %q, undone %q (%v)", c.in, c.frag, m.data, back.data, err)
+		}
+	}
+}
+
+func TestYAMLDoubleQuotedEscapes(t *testing.T) {
+	ls, err := yamlCodec.leaves([]byte("a: \"\\/x\\t\\u00e9\\x41\"\n"))
+	if err != nil || len(ls) != 1 || ls[0].val != "/x\té"+"A" {
+		t.Errorf("leaves = %v, %v", ls, err)
+	}
+}

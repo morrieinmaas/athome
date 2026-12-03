@@ -6,7 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/BurntSushi/toml"
+	"github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
 )
 
 // secLeaf is a leaf with the byte ranges a splice needs: the value, and the
@@ -145,7 +146,7 @@ func (s sectioned) del(data []byte, ptr string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return splice(data, old.ls, old.le, ""), nil
+	return cut(data, old.ls, old.le), nil
 }
 
 func (s sectioned) add(data []byte, l leaf) ([]byte, string, error) {
@@ -167,22 +168,15 @@ func (s sectioned) add(data []byte, l leaf) ([]byte, string, error) {
 	case t != nil:
 		at = t.last
 	}
-	if at >= 0 {
-		if at > 0 && data[at-1] != '\n' {
-			line = br + line
-		}
-		return splice(data, at, at, line), "", nil
-	}
-	text := s.header(table) + br + line
-	if len(data) > 0 {
-		if !endsLine(data) {
-			text = br + text
-		}
-		if !bytes.HasSuffix(data, []byte("\n\n")) && !bytes.HasSuffix(data, []byte("\n\r\n")) {
-			text = br + text
+	created := ""
+	if at < 0 {
+		at, created = len(data), ptrOf(table)
+		line = s.header(table) + br + line
+		if len(data) > 0 && !bytes.HasSuffix(data, []byte("\n\n")) && !bytes.HasSuffix(data, []byte("\n\r\n")) {
+			line = br + line // the blank line
 		}
 	}
-	return splice(data, len(data), len(data), text), ptrOf(table), nil
+	return splice(data, at, at, tailText(data, at, line, br)), created, nil
 }
 
 // prune removes the table at ptr when nothing but blank lines is in it, with
@@ -200,7 +194,7 @@ func (s sectioned) prune(data []byte, ptr string) ([]byte, error) {
 	if prev := bytes.LastIndexByte(data[:max(start-1, 0)], '\n') + 1; start > 0 && len(bytes.TrimSpace(data[prev:start])) == 0 {
 		start = prev
 	}
-	return splice(data, start, t.he, ""), nil
+	return cut(data, start, t.he), nil
 }
 
 // TOML.
@@ -220,65 +214,82 @@ func tomlKey(k string) string {
 	return strconv.Quote(k)
 }
 
-// scanTOML finds where each value sits. The values come from the TOML decoder,
-// which also rejects a file that is not TOML. Entries under an array of tables
-// are not merged.
-func scanTOML(data []byte) (*secDoc, error) {
-	var tree map[string]any
-	if _, err := toml.Decode(string(data), &tree); err != nil {
-		return nil, err
-	}
-	b := newSecBuilder(data)
-	var arrays []string
-	var table []string
-	for ls := 0; ls < len(data); {
-		le := lineEnd(data, ls)
-		t := bytes.TrimLeft(data[ls:le], " \t")
-		at := le - len(t)
-		switch {
-		case len(bytes.TrimSpace(t)) == 0 || t[0] == '#':
-		case t[0] == '[':
-			isArray := bytes.HasPrefix(t, []byte("[["))
-			parts, _, err := tomlKeyParts(data, at+1+btoi(isArray), ']')
-			if err != nil {
-				return nil, err
-			}
-			ptr := ptrOf(parts)
-			if isArray {
-				arrays = append(arrays, ptr)
-			}
-			if isArray || underAny(arrays, ptr) {
-				b.unsupported(ls)
-				break
-			}
-			table = parts
-			b.table(ptr, ls, le)
-		default:
-			parts, vs, err := tomlKeyParts(data, at, '=')
-			if err != nil {
-				return nil, err
-			}
-			ve := tomlValueEnd(data, vs)
-			le = lineEnd(data, ve)
-			if !b.skip {
-				val, ok := tomlLookup(tree, append(append([]string{}, table...), parts...))
-				if !ok {
-					return nil, errors.New("toml: no value for " + strings.Join(parts, "."))
-				}
-				b.entry(parts, val, vs, ve, ls, le)
-			}
-		}
-		ls = le
-	}
-	b.closeTable(len(data))
-	return b.doc, nil
+// tomlScan walks the expressions of a TOML file. Values come from the decoder
+// (which also rejects what is not TOML), positions from the parser. Entries under
+// an array of tables are not merged.
+type tomlScan struct {
+	b      *secBuilder
+	data   []byte
+	tree   map[string]any
+	arrays []string
+	table  []string
 }
 
-func btoi(b bool) int {
-	if b {
-		return 1
+func scanTOML(data []byte) (*secDoc, error) {
+	s := &tomlScan{b: newSecBuilder(data), data: data}
+	if err := toml.Unmarshal(data, &s.tree); err != nil {
+		return nil, err
 	}
-	return 0
+	var p unstable.Parser
+	p.Reset(data)
+	for p.NextExpression() {
+		e := p.Expression()
+		parts, keyEnd := tomlKeyOf(&p, e)
+		var err error
+		switch e.Kind {
+		case unstable.Table, unstable.ArrayTable:
+			s.header(parts, e.Kind == unstable.ArrayTable, keyEnd)
+		case unstable.KeyValue:
+			err = s.entry(&p, e, parts, keyEnd)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	s.b.closeTable(len(data))
+	return s.b.doc, p.Error()
+}
+
+// tomlKeyOf is the parts of an expression's key and the offset where it ends.
+func tomlKeyOf(p *unstable.Parser, e *unstable.Node) (parts []string, end int) {
+	for it := e.Key(); it.Next(); {
+		n := it.Node()
+		parts = append(parts, string(n.Data))
+		end = int(n.Raw.Offset + n.Raw.Length)
+	}
+	return parts, end
+}
+
+func (s *tomlScan) header(parts []string, isArray bool, keyEnd int) {
+	ptr := ptrOf(parts)
+	hs := lineStart(s.data, keyEnd-1)
+	if isArray {
+		s.arrays = append(s.arrays, ptr)
+	}
+	if isArray || underAny(s.arrays, ptr) {
+		s.b.unsupported(hs)
+		return
+	}
+	s.table = parts
+	s.b.table(ptr, hs, lineEnd(s.data, keyEnd))
+}
+
+func (s *tomlScan) entry(p *unstable.Parser, e *unstable.Node, parts []string, keyEnd int) error {
+	if s.b.skip {
+		return nil
+	}
+	val, ok := tomlLookup(s.tree, append(append([]string{}, s.table...), parts...))
+	if !ok {
+		return errors.New("toml: no value for " + strings.Join(parts, "."))
+	}
+	start := int(e.Raw.Offset)
+	vs := keyEnd
+	for vs < len(s.data) && strings.IndexByte(" \t=", s.data[vs]) >= 0 {
+		vs++
+	}
+	ve := start + int(e.Raw.Length)
+	s.b.entry(parts, val, vs, ve, lineStart(s.data, start), lineEnd(s.data, ve))
+	return nil
 }
 
 func underAny(prefixes []string, ptr string) bool {
@@ -304,95 +315,6 @@ func tomlLookup(tree map[string]any, parts []string) (any, bool) {
 	return v, true
 }
 
-// tomlKeyParts reads a dotted key from i up to the byte end, and returns the
-// index after it (and after the spaces that follow an '=').
-func tomlKeyParts(data []byte, i int, end byte) (parts []string, next int, err error) {
-	for i < len(data) {
-		for i < len(data) && (data[i] == ' ' || data[i] == '\t') {
-			i++
-		}
-		if i >= len(data) {
-			break
-		}
-		switch c := data[i]; {
-		case c == end:
-			i++
-			for end == '=' && i < len(data) && (data[i] == ' ' || data[i] == '\t') {
-				i++
-			}
-			return parts, i, nil
-		case c == '.':
-			i++
-		case c == '"' || c == '\'':
-			j := i + 1
-			for j < len(data) && data[j] != c && data[j] != '\n' {
-				j += 1 + btoi(c == '"' && data[j] == '\\')
-			}
-			if j >= len(data) || data[j] != c {
-				return nil, 0, errors.New("toml: unterminated key")
-			}
-			k := string(data[i+1 : j])
-			if c == '"' {
-				if k, err = strconv.Unquote(`"` + k + `"`); err != nil {
-					return nil, 0, err
-				}
-			}
-			parts, i = append(parts, k), j+1
-		default:
-			j := i
-			for j < len(data) && strings.IndexByte("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-", data[j]) >= 0 {
-				j++
-			}
-			if j == i {
-				return nil, 0, errors.New("toml: bad key")
-			}
-			parts, i = append(parts, string(data[i:j])), j
-		}
-	}
-	return nil, 0, errors.New("toml: key without end")
-}
-
-// tomlValueEnd is the offset just past the value that starts at i: strings
-// (multi-line too) and brackets are matched, and a comment or the newline at
-// the outermost level ends it.
-func tomlValueEnd(d []byte, i int) int {
-	depth := 0
-	for i < len(d) {
-		switch c := d[i]; {
-		case c == '"' || c == '\'':
-			q := string([]byte{c, c, c})
-			if bytes.HasPrefix(d[i:], []byte(q)) {
-				j := bytes.Index(d[i+3:], []byte(q))
-				if j < 0 {
-					return len(d)
-				}
-				i += 3 + j + 3
-				for i < len(d) && d[i] == c { // a quote may close the string right before the delimiter
-					i++
-				}
-				continue
-			}
-			i++
-			for i < len(d) && d[i] != c && d[i] != '\n' {
-				i += 1 + btoi(c == '"' && d[i] == '\\')
-			}
-		case c == '[' || c == '{':
-			depth++
-		case c == ']' || c == '}':
-			depth--
-		case c == '#' && depth == 0, c == '\n' && depth == 0:
-			return trimRight(d, i)
-		case c == '#':
-			for i < len(d) && d[i] != '\n' {
-				i++
-			}
-			continue
-		}
-		i++
-	}
-	return trimRight(d, len(d))
-}
-
 // trimRight moves end back over spaces, tabs and a CR.
 func trimRight(d []byte, end int) int {
 	for end > 0 && (d[end-1] == ' ' || d[end-1] == '\t' || d[end-1] == '\r') {
@@ -409,29 +331,15 @@ func scanINI(data []byte) (*secDoc, error) {
 	b := newSecBuilder(data)
 	for ls := 0; ls < len(data); {
 		le := lineEnd(data, ls)
-		t := bytes.TrimLeft(data[ls:le], " \t")
-		at := le - len(t)
-		line := string(bytes.TrimRight(t, "\r\n"))
-		switch {
-		case line == "" || line[0] == '#' || line[0] == ';':
-		case line[0] == '[':
-			name, _, ok := strings.Cut(line[1:], "]")
-			if !ok {
-				return nil, errors.New("ini: bad section header")
-			}
-			b.table("/"+esc(strings.TrimSpace(name)), ls, le)
-		default:
-			i := strings.IndexAny(line, "=:")
-			if i <= 0 {
-				return nil, errors.New("ini: line without a key")
-			}
-			vs := at + i + 1
-			for vs < len(data) && (data[vs] == ' ' || data[vs] == '\t') {
+		line := string(bytes.TrimRight(data[ls:le], "\r\n"))
+		if m := iniHeader.FindStringSubmatch(line); m != nil {
+			b.table("/"+esc(strings.TrimSpace(m[1])), ls, le)
+		} else if k, v, ok := iniKey(line); ok {
+			vs := ls + strings.Index(line, "=") + 1
+			for vs < ls+len(line) && (data[vs] == ' ' || data[vs] == '\t') {
 				vs++
 			}
-			ve := trimRight(data, at+len(line))
-			ve = max(ve, vs)
-			b.entry([]string{strings.TrimSpace(line[:i])}, string(data[vs:ve]), vs, ve, ls, le)
+			b.entry([]string{k}, v, vs, vs+len(v), ls, le)
 		}
 		ls = le
 	}

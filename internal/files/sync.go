@@ -18,6 +18,7 @@ type edit struct {
 	file   userFile
 	data   string
 	backup bool // old athome lines were dropped: keep the old file
+	remove bool // a whole-file target athome no longer wants: it moves to backup
 	target Target
 }
 
@@ -30,12 +31,7 @@ func Sync(ctx context.Context, env Env) error {
 			return err
 		}
 		for _, e := range edits {
-			if e.backup {
-				if _, err := s.save(s.abs(e.rel), e.file.data); err != nil {
-					return err
-				}
-			}
-			if err := e.file.write(e.data); err != nil {
+			if err := s.apply(e); err != nil {
 				return err
 			}
 			// Saved per file, so a failure further down keeps what was done.
@@ -46,6 +42,20 @@ func Sync(ctx context.Context, env Env) error {
 		}
 		return nil
 	})
+}
+
+// apply writes one edit: a removed file moves to backup, any other is written
+// after its original is saved when old athome lines are dropped from it.
+func (s *session) apply(e edit) error {
+	if e.remove {
+		return s.moveAway(s.abs(e.rel))
+	}
+	if e.backup {
+		if _, err := s.save(s.abs(e.rel), e.file.data); err != nil {
+			return err
+		}
+	}
+	return e.file.write(e.data)
 }
 
 // Pending reports whether Sync would change a file or the state. Nothing is
@@ -182,8 +192,13 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	}
 	t := p.st.Targets[sp.rel]
 	m, err := p.mergeFile(sp, frag, uf.data, &t)
-	if err != nil {
-		p.report(reportUnparsable + sp.rel)
+	var bad *parseError
+	switch {
+	case errors.As(err, &bad):
+		p.report(reportUnparsable + sp.rel + " (" + firstLine(bad.Error()) + ")")
+		return nil, nil
+	case err != nil:
+		p.report(reportMerge + sp.rel + ": " + firstLine(err.Error()))
 		return nil, nil
 	}
 	t.Keys, t.Sections, t.Adopt = m.keys, m.sections, false
@@ -194,24 +209,25 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	if bytes.Equal(m.data, uf.data) {
 		return nil, nil
 	}
+	remove := len(m.data) == 0 && uf.existed && sp.c == wholeCodec
 	t.Created = t.Created || !uf.existed
 	backup := uf.existed && !t.Backed
 	t.Backed = t.Backed || backup
 	p.st.Targets[sp.rel] = t
-	return []edit{{rel: sp.rel, file: uf, data: string(m.data), backup: backup, target: t}}, nil
+	return []edit{{rel: sp.rel, file: uf, data: string(m.data), backup: backup, remove: remove, target: t}}, nil
 }
 
 // mergeFile is the key merge of one file against its fragment; a file edited
 // before athome gave up writing it is adopted first.
 func (p *planner) mergeFile(sp mergeSpec, frag, data []byte, t *Target) (merged, error) {
-	want, err := sp.c.leaves(frag)
+	want, err := leavesOf(sp.c, frag)
 	if err != nil {
 		return merged{}, err
 	}
 	keys := t.Keys
 	var notes []string
 	if t.Adopt {
-		have, err := sp.c.leaves(data)
+		have, err := leavesOf(sp.c, data)
 		if err != nil {
 			return merged{}, err
 		}

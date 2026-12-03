@@ -65,15 +65,12 @@ func (b batC) set(data []byte, l leaf) ([]byte, error) {
 
 func (b batC) del(data []byte, ptr string) ([]byte, error) {
 	old, err := b.line(data, ptr)
-	return splice(data, old.ls, old.le, ""), err
+	return cut(data, old.ls, old.le), err
 }
 
 func (batC) add(data []byte, l leaf) ([]byte, string, error) {
-	text := l.raw + lineBreak(data)
-	if !endsLine(data) {
-		text = lineBreak(data) + text
-	}
-	return splice(data, len(data), len(data), text), "", nil
+	br := lineBreak(data)
+	return splice(data, len(data), len(data), tailText(data, len(data), l.raw+br, br)), "", nil
 }
 
 func (batC) prune(data []byte, _ string) ([]byte, error) { return data, nil }

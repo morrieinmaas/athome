@@ -339,3 +339,53 @@ func TestMergeSettles(t *testing.T) {
 	}
 	f.assertFile(starship, "x = 1\na = 1\n\n[t]\nb = 2\n")
 }
+
+func TestRepeatedKeyIsUnparsable(t *testing.T) {
+	cases := []struct{ name, rel, frag, in, keys string }{
+		{"jsonc", zedSet, zedSetFr, "{\"a\":1,\"a\":2}\n", `{"/a":2}`},
+		{"ini", matter, matterFr, "[s]\na = 1\na = 2\n", `{"/s/a":"2"}`},
+		{"yaml", ghCfg, ghFr, "a: 1\na: 2\n", `{"/a":2}`},
+		{"bat", batCfg, batFr, "--x=1\n--x=2\n", `{"/--x":"--x=2"}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFx(t)
+			desired := map[string]string{"jsonc": "{\"a\":3}\n", "ini": "[s]\na = 3\n", "yaml": "a: 3\n", "bat": "--x=3\n"}[c.name]
+			f.wantMerge(c.rel, c.frag, c.in, desired, c.keys, c.in)
+			f.wantReport("could not parse: " + c.rel)
+		})
+	}
+}
+
+func TestJSONCBOM(t *testing.T) {
+	f := newFx(t)
+	f.wantMerge(zedSet, zedSetFr, "\xef\xbb\xbf{\n  \"a\": 1\n}\n", "{\"b\": 2}\n", "", "\xef\xbb\xbf{\n  \"a\": 1,\n  \"b\": 2\n}\n")
+}
+
+func TestMergeErrorCause(t *testing.T) {
+	f := newFx(t)
+	f.wantMerge(ghCfg, ghFr, "a: 1\n", "a:\n  b: 2\n", "", "a: 1\n")
+	f.wantReport("could not merge: " + ghCfg)
+}
+
+func TestYAMLAdvancedIsUnparsable(t *testing.T) {
+	for _, in := range []string{"a: &x 1\n", "a: *x\n", "<<: *x\n", "a: !!str 1\n"} {
+		f := newFx(t)
+		f.wantMerge(ghCfg, ghFr, in, "b: 2\n", "", in)
+		f.wantReport("could not parse: " + ghCfg)
+	}
+}
+
+func TestWholeFileNoLongerWantedGoesToBackup(t *testing.T) {
+	f := newFx(t)
+	f.write(keymap, "[]\n")
+	f.write(keymapFr, "")
+	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":{"":"[]\n"}}}}`, keymap))
+	f.sync()
+	if f.exists(keymap) {
+		t.Error("the whole-file target is still there")
+	}
+	if m, _ := filepath.Glob(f.path(".local/state/athome/backup/*/" + keymap)); len(m) != 1 {
+		t.Errorf("backups = %v, want one", m)
+	}
+}

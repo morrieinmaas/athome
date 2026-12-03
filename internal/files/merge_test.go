@@ -328,3 +328,14 @@ func TestSeedTwiceChangesNothing(t *testing.T) {
 		t.Errorf("MigratePending after a seed = %v, %v; want false", pending, err)
 	}
 }
+
+func TestMergeSettles(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "x = 1\n")
+	f.write(starshipFr, "a = 1\n[t]\nb = 2\n")
+	f.sync()
+	if pending, err := files.Pending(f.env()); err != nil || pending {
+		t.Errorf("Pending after a sync = %v, %v; want false", pending, err)
+	}
+	f.assertFile(starship, "x = 1\na = 1\n\n[t]\nb = 2\n")
+}

@@ -41,7 +41,7 @@ gui_names() {
 }
 
 @test "starship: remote replaces the hostname module with machine and scope" {
-  out="$(render remote dot_config/starship.toml.tmpl)"
+  out="$(render remote dot_config/athome/files/starship/starship.toml.tmpl)"
   [[ "$out" == *"[acme-dev · work/acme](bold yellow)"* ]]
   format="$(printf '%s\n' "$out" | awk '/^format = """/{f=1;next} f&&/"""/{exit} f')"
   [[ "$format" != *'$hostname'* ]]
@@ -49,7 +49,7 @@ gui_names() {
 
 @test "starship: personal and work render exactly the old file" {
   for t in personal work; do
-    render "$t" dot_config/starship.toml.tmpl >"$TMP/starship.$t"
+    render "$t" dot_config/athome/files/starship/starship.toml.tmpl >"$TMP/starship.$t"
     cmp "$TMP/starship.$t" "$ROOT/test/fixtures/starship.toml"
   done
 }
@@ -57,7 +57,7 @@ gui_names() {
 @test "starship: the remote colour follows the scope's context" {
   sed_cfg="$TMP/sidebiz.toml"
   printf '[data]\n  machineType = "remote"\n  machineName = "box"\n  scope = "sidebiz/x"\n' >"$sed_cfg"
-  out="$(chezmoi --source "$ROOT/home" --config "$sed_cfg" execute-template <"$ROOT/home/dot_config/starship.toml.tmpl")"
+  out="$(chezmoi --source "$ROOT/home" --config "$sed_cfg" execute-template <"$ROOT/home/dot_config/athome/files/starship/starship.toml.tmpl")"
   [[ "$out" == *"[box · sidebiz/x](bold magenta)"* ]]
 }
 

@@ -2,6 +2,7 @@ package files
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -83,6 +84,13 @@ func (p *planner) plan() ([]edit, error) {
 		}
 		edits = append(edits, e...)
 	}
+	for _, sp := range mergeSpecs {
+		e, err := p.planMerge(sp)
+		if err != nil {
+			return nil, err
+		}
+		edits = append(edits, e...)
+	}
 	for _, f := range []func() ([]edit, error){p.planGit, p.planAWS} {
 		e, err := f()
 		if err != nil {
@@ -155,6 +163,63 @@ func (p *planner) planAWS() ([]edit, error) {
 		return out, t, false
 	})
 	return edits, err
+}
+
+// planMerge keeps athome's keys in one tool's config (the key merge). A file
+// or fragment that does not parse is left as it is and reported.
+func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
+	frag, err := os.ReadFile(p.abs(sp.frag))
+	if err != nil {
+		return nil, nil // no fragment, nothing to keep
+	}
+	uf, err := readUser(p.home, sp.rel)
+	if errors.Is(err, errDangling) {
+		p.report(sp.rel + ": symlink target missing")
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	t := p.st.Targets[sp.rel]
+	m, err := p.mergeFile(sp, frag, uf.data, &t)
+	if err != nil {
+		p.report(reportUnparsable + sp.rel)
+		return nil, nil
+	}
+	t.Keys, t.Sections, t.Adopt = m.keys, m.sections, false
+	for _, n := range m.notes {
+		p.report(n + " (" + sp.rel + ")")
+	}
+	p.st.Targets[sp.rel] = t
+	if bytes.Equal(m.data, uf.data) {
+		return nil, nil
+	}
+	t.Created = t.Created || !uf.existed
+	backup := uf.existed && !t.Backed
+	t.Backed = t.Backed || backup
+	p.st.Targets[sp.rel] = t
+	return []edit{{rel: sp.rel, file: uf, data: string(m.data), backup: backup, target: t}}, nil
+}
+
+// mergeFile is the key merge of one file against its fragment; a file edited
+// before athome gave up writing it is adopted first.
+func (p *planner) mergeFile(sp mergeSpec, frag, data []byte, t *Target) (merged, error) {
+	want, err := sp.c.leaves(frag)
+	if err != nil {
+		return merged{}, err
+	}
+	keys := t.Keys
+	var notes []string
+	if t.Adopt {
+		have, err := sp.c.leaves(data)
+		if err != nil {
+			return merged{}, err
+		}
+		keys, notes = adopt(have, want)
+	}
+	m, err := mergeKeys(sp.c, data, want, keys, t.Sections)
+	m.notes = append(notes, m.notes...)
+	return m, err
 }
 
 func union(a, b []string) []string {

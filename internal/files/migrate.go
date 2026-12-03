@@ -72,7 +72,7 @@ type migrator struct {
 }
 
 func (m *migrator) run() error {
-	steps := []func() error{m.stubs, m.dropIns, m.nvim, m.safetyNet}
+	steps := []func() error{m.stubs, m.dropIns, m.nvim, m.seedMerge, m.safetyNet}
 	for _, f := range steps {
 		if err := f(); err != nil {
 			return err
@@ -188,6 +188,40 @@ func (m *migrator) treeIsAthomes(root string) bool {
 		return err
 	})
 	return err == nil && recorded > 0 && mine
+}
+
+// seedMerge hands each merge target to the key merge. A file that is still what
+// chezmoi last wrote is all athome's, so every key in it is recorded; an edited
+// one is adopted by the next sync, key by key. A target the state knows is done.
+func (m *migrator) seedMerge() error {
+	for _, sp := range mergeSpecs {
+		if _, known := m.st.Targets[sp.rel]; known {
+			continue
+		}
+		_, written := m.in.LastRender[sp.rel]
+		if _, err := os.Lstat(m.abs(sp.rel)); !written || err != nil {
+			continue
+		}
+		mine, err := m.untouched(sp.rel)
+		if err != nil {
+			return err
+		}
+		t := Target{Adopt: !mine}
+		if mine {
+			b, err := os.ReadFile(m.abs(sp.rel))
+			if err != nil {
+				return err
+			}
+			have, err := sp.c.leaves(b)
+			if err != nil {
+				continue // the sync reports a file that does not parse
+			}
+			t.Keys = leafValues(have)
+		}
+		m.did = true
+		m.st.Targets[sp.rel] = t
+	}
+	return nil
 }
 
 // safetyNet moves a user edit to an athome-owned file before apply overwrites

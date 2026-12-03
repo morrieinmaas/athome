@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"os"
 	"slices"
 	"strings"
@@ -29,6 +30,11 @@ func Unsync(home string, backup func(path string) (string, error)) error {
 		if err := s.unsyncFile(".gitconfig", backup, func(l []string, _ Target) []string { return stripGit(l) }); err != nil {
 			return err
 		}
+		for _, sp := range mergeSpecs {
+			if err := s.unsyncMerge(sp, backup); err != nil {
+				return err
+			}
+		}
 		frag, _ := os.ReadFile(s.abs(".config/athome/files/aws/config"))
 		err := s.unsyncFile(".aws/config", backup, func(l []string, t Target) []string { return stripAWS(l, parse(frag).lines, t.Added, t.Sections) })
 		s.st = emptyState()
@@ -37,12 +43,45 @@ func Unsync(home string, backup func(path string) (string, error)) error {
 	})
 }
 
-func (s *session) unsyncFile(rel string, backup func(string) (string, error), strip func([]string, Target) []string) error {
-	uf, err := readUser(s.home, rel)
-	if err == errDangling || err == nil && !uf.existed {
+// existing reads a user file to undo; ok is false when there is none.
+func (s *session) existing(rel string) (uf userFile, ok bool, err error) {
+	uf, err = readUser(s.home, rel)
+	if err == errDangling {
+		return uf, false, nil
+	}
+	return uf, err == nil && uf.existed, err
+}
+
+// unsyncMerge removes the keys athome wrote that still hold its value. A file
+// athome created, and a whole-file target, goes to backup once nothing is left.
+func (s *session) unsyncMerge(sp mergeSpec, backup func(string) (string, error)) error {
+	uf, ok, err := s.existing(sp.rel)
+	if !ok || err != nil {
+		return err
+	}
+	t := s.st.Targets[sp.rel]
+	m, err := mergeKeys(sp.c, uf.data, nil, t.Keys, t.Sections)
+	switch {
+	case err != nil: // not parsable: nothing athome could undo
+		return nil
+	case emptied(sp.c, m.data) && (t.Created || sp.c == wholeCodec):
+		_, err = backup(s.abs(sp.rel))
+		return err
+	case bytes.Equal(m.data, uf.data):
 		return nil
 	}
-	if err != nil {
+	return uf.write(string(m.data))
+}
+
+// emptied is true for a file with no values left in it.
+func emptied(c codec, data []byte) bool {
+	left, err := c.leaves(data)
+	return err == nil && len(left) == 0
+}
+
+func (s *session) unsyncFile(rel string, backup func(string) (string, error), strip func([]string, Target) []string) error {
+	uf, ok, err := s.existing(rel)
+	if !ok || err != nil {
 		return err
 	}
 	t := s.st.Targets[rel]

@@ -280,6 +280,29 @@ else
   bad "the v0.6.0 tag is not available, AC12 and AC13 cannot run"
 fi
 
+# ── A2 key merge, AC3 and AC9: from v0.7.0 ───────────────────────────────────
+echo "== a v0.7.0 home with an edited and an untouched merge target =="
+if git rev-parse -q --verify refs/tags/v0.7.0 >/dev/null; then
+  fresh_home
+  init_home # seeds ~/.config/chezmoi and the tools
+  old="$HOME/v070"
+  git worktree add --detach "$old" v0.7.0 >/dev/null 2>&1 || bad "cannot check out v0.7.0"
+  # What v0.7.0 left behind: whole-file tool configs, with chezmoi's state recording them.
+  chezmoi apply --force --exclude=scripts --source "$old/home" >/dev/null 2>&1 || bad "v0.7.0 apply failed"
+  /usr/bin/sed -i.bak 's/^add_newline = true/add_newline = false/' "$HOME/.config/starship.toml"
+  printf '# mine\nmy_key = 1\n' >>"$HOME/.config/starship.toml"
+  rm -f "$HOME/.local/state/athome/files/state.json" "$HOME/.config/starship.toml.bak"
+  init_home
+  check "AC9 the edited value stays" grep -qx 'add_newline = false' "$HOME/.config/starship.toml"
+  check "AC6 and the user's own key and comment" grep -qx 'my_key = 1' "$HOME/.config/starship.toml"
+  check "AC3 status lists kept your value" bash -c 'athome status 2>&1 | grep -q "kept your value: /add_newline"'
+  check "AC9 the untouched gh config is still there" grep -q '^git_protocol: ssh' "$HOME/.config/gh/config.yml"
+  git worktree remove --force "$old" >/dev/null 2>&1
+  leave_home
+else
+  bad "the v0.7.0 tag is not available, the A2 checks cannot run"
+fi
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo -e "\033[32m✓ USER FILES OK\033[0m"

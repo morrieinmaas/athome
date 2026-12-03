@@ -31,7 +31,10 @@ type Target struct {
 	UserAdded bool              `json:"userAdded,omitempty"`
 	IncludeIf map[string]string `json:"includeIf,omitempty"`
 	Added     []string          `json:"added,omitempty"`
-	Sections  []string          `json:"addedSections,omitempty"` // aws sections athome added whole
+	Sections  []string          `json:"addedSections,omitempty"` // aws sections, or merge containers, athome added whole
+	Keys      map[string]any    `json:"keys,omitempty"`          // merge target: pointer -> the value athome last wrote
+	Adopt     bool              `json:"adopt,omitempty"`         // merge target edited before A2: seed Keys at the next sync
+	Backed    bool              `json:"backedUp,omitempty"`      // merge target: the original is in a backup folder
 }
 
 func statePath(home string) string {

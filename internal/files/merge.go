@@ -1,0 +1,252 @@
+package files
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+)
+
+// leaf is one value athome can own in a file: a scalar or an array, found by
+// its JSON Pointer. raw is the value as written in the source, so a value
+// athome adds or updates keeps the fragment's own formatting.
+type leaf struct {
+	ptr string
+	val any
+	raw string
+}
+
+// codec reads and splices one file format. leaves lists the values in document
+// order, and every edit returns the file's bytes with only the touched bytes
+// changed. add also names the outermost container it had to create ("" when
+// none), prune removes a container that has no members left.
+type codec interface {
+	leaves(data []byte) ([]leaf, error)
+	set(data []byte, l leaf) ([]byte, error)
+	add(data []byte, l leaf) (out []byte, created string, err error)
+	del(data []byte, ptr string) ([]byte, error)
+	prune(data []byte, container string) ([]byte, error)
+}
+
+// Merge notes, as the reports print them.
+const (
+	noteKept         = "kept your value: "
+	noteRemoved      = "removed by you: "
+	reportUnparsable = "could not parse: "
+)
+
+// merged is the result of one key merge over a file.
+type merged struct {
+	data     []byte
+	keys     map[string]any // pointer -> the value athome last wrote
+	sections []string       // containers athome created
+	notes    []string
+}
+
+// norm puts a value in the form JSON gives it back, so values from a file, a
+// fragment and the state file compare with ==.
+func norm(v any) any {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var out any
+	if json.Unmarshal(b, &out) != nil {
+		return v
+	}
+	return out
+}
+
+func esc(k string) string { return strings.NewReplacer("~", "~0", "/", "~1").Replace(k) }
+
+func unesc(k string) string { return strings.NewReplacer("~1", "/", "~0", "~").Replace(k) }
+
+func ptrParts(ptr string) []string {
+	var parts []string
+	for _, p := range strings.Split(strings.TrimPrefix(ptr, "/"), "/") {
+		parts = append(parts, unesc(p))
+	}
+	return parts
+}
+
+func splice(data []byte, s, e int, text string) []byte {
+	return slices.Concat(data[:s], []byte(text), data[e:])
+}
+
+// lineBreak is the file's line ending: "\r\n" when its first line has one.
+func lineBreak(data []byte) string {
+	if i := bytes.IndexByte(data, '\n'); i > 0 && data[i-1] == '\r' {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+// endsLine is true for an empty file and one whose last byte is a newline.
+func endsLine(data []byte) bool { return len(data) == 0 || data[len(data)-1] == '\n' }
+
+// mergeKeys applies the merge rule per key path (spec, "Merge rule per key
+// path"): want is athome's desired values, keys what it last wrote. With no
+// want it undoes the keys still at their recorded value, which is teardown.
+func mergeKeys(c codec, data []byte, want []leaf, keys map[string]any, sections []string) (merged, error) {
+	cur, err := c.leaves(data)
+	if err != nil {
+		return merged{}, err
+	}
+	have := map[string]any{}
+	for _, l := range cur {
+		have[l.ptr] = l.val
+	}
+	m := merged{data: data, keys: maps.Clone(keys), sections: slices.Clone(sections)}
+	if m.keys == nil {
+		m.keys = map[string]any{}
+	}
+	wanted := map[string]bool{}
+	for _, w := range want {
+		wanted[w.ptr] = true
+	}
+	for _, ptr := range slices.Sorted(maps.Keys(keys)) {
+		if wanted[ptr] {
+			continue
+		}
+		if v, there := have[ptr]; there && reflect.DeepEqual(v, keys[ptr]) {
+			if err := m.drop(c, ptr); err != nil {
+				return merged{}, err
+			}
+		}
+		delete(m.keys, ptr)
+	}
+	for _, w := range want {
+		rec, recorded := keys[w.ptr]
+		v, there := have[w.ptr]
+		switch {
+		case !there && !recorded:
+			err = m.insert(c, w)
+		case !there:
+			m.notes = append(m.notes, noteRemoved+w.ptr)
+		case !recorded:
+		case reflect.DeepEqual(v, rec):
+			if !reflect.DeepEqual(v, w.val) {
+				m.data, err = c.set(m.data, w)
+			}
+			m.keys[w.ptr] = w.val
+		case reflect.DeepEqual(v, w.val):
+			m.keys[w.ptr] = w.val
+		default:
+			m.notes = append(m.notes, noteKept+w.ptr)
+		}
+		if err != nil {
+			return merged{}, err
+		}
+	}
+	if _, err := c.leaves(m.data); err != nil {
+		return merged{}, err
+	}
+	if len(m.keys) == 0 {
+		m.keys = nil
+	}
+	if len(m.sections) == 0 {
+		m.sections = nil
+	}
+	return m, nil
+}
+
+// insert adds w to the file and records it.
+func (m *merged) insert(c codec, w leaf) error {
+	out, created, err := c.add(m.data, w)
+	if err != nil {
+		return err
+	}
+	m.data, m.keys[w.ptr] = out, w.val
+	if created != "" && !slices.Contains(m.sections, created) {
+		m.sections = append(m.sections, created)
+	}
+	return nil
+}
+
+// drop removes a key athome wrote and, deepest first, the containers around it
+// that athome created and that this leaves empty.
+func (m *merged) drop(c codec, ptr string) (err error) {
+	if m.data, err = c.del(m.data, ptr); err != nil {
+		return err
+	}
+	for _, sec := range slices.Clone(m.sections) {
+		if !strings.HasPrefix(ptr, sec+"/") {
+			continue
+		}
+		for at := parentPtr(ptr); len(at) >= len(sec); at = parentPtr(at) {
+			pruned, err := c.prune(m.data, at)
+			if err != nil {
+				return err
+			}
+			if at == sec && !bytes.Equal(pruned, m.data) {
+				m.sections = slices.DeleteFunc(m.sections, func(s string) bool { return s == sec })
+			}
+			m.data = pruned
+		}
+	}
+	return nil
+}
+
+func parentPtr(ptr string) string { return ptr[:strings.LastIndex(ptr, "/")] }
+
+// mergeSpec is one user file athome keeps keys in: the target, the fragment
+// chezmoi renders for it, and the file's format.
+type mergeSpec struct {
+	rel, frag string
+	c         codec
+}
+
+func mergeTarget(tool, rel string, c codec) mergeSpec {
+	return mergeSpec{rel: rel, frag: ".config/athome/files/" + tool + "/" + rel[strings.LastIndex(rel, "/")+1:], c: c}
+}
+
+// mergeSpecs are the tools with no include of their own (spec, "Scope").
+var mergeSpecs = []mergeSpec{
+	mergeTarget("starship", ".config/starship.toml", tomlCodec),
+	mergeTarget("bottom", ".config/bottom/bottom.toml", tomlCodec),
+	mergeTarget("btm", ".config/btm/btm.toml", tomlCodec),
+	mergeTarget("superfile", ".config/superfile/config.toml", tomlCodec),
+	mergeTarget("worktrunk", ".config/worktrunk/config.toml", tomlCodec),
+	mergeTarget("direnv", ".config/direnv/direnv.toml", tomlCodec),
+	mergeTarget("gh", ".config/gh/config.yml", yamlCodec),
+	mergeTarget("lazygit", ".config/lazygit/config.yml", yamlCodec),
+	mergeTarget("lazydocker", ".config/lazydocker/config.yml", yamlCodec),
+	mergeTarget("zed", ".config/zed/settings.json", jsoncCodec),
+	mergeTarget("opencode", ".config/opencode/opencode.json", jsoncCodec),
+	mergeTarget("opensessions", ".config/opensessions/config.json", jsoncCodec),
+	mergeTarget("fastfetch", ".config/fastfetch/config.jsonc", jsoncCodec),
+	mergeTarget("matterhorn", ".config/matterhorn/config.ini", iniCodec),
+	mergeTarget("bat", ".config/bat/config", batCodec),
+	mergeTarget("zed", ".config/zed/keymap.json", wholeCodec),
+	mergeTarget("smug", ".config/smug/misc.yaml", wholeCodec),
+	mergeTarget("smug", ".config/smug/personal.yaml", wholeCodec),
+	mergeTarget("smug", ".config/smug/sidebiz.yaml", wholeCodec),
+	mergeTarget("smug", ".config/smug/work.yaml", wholeCodec),
+}
+
+// leafValues maps each pointer of a file to its value.
+func leafValues(ls []leaf) map[string]any {
+	m := make(map[string]any, len(ls))
+	for _, l := range ls {
+		m[l.ptr] = l.val
+	}
+	return m
+}
+
+// adopt is the seeding of a file that was edited before athome gave up writing
+// it: a key whose value is already athome's desired one becomes athome's, any
+// other key the user holds is theirs and is reported.
+func adopt(have, want []leaf) (keys map[string]any, notes []string) {
+	cur := leafValues(have)
+	keys = map[string]any{}
+	for _, w := range want {
+		if v, there := cur[w.ptr]; there && reflect.DeepEqual(v, w.val) {
+			keys[w.ptr] = w.val
+		} else if there {
+			notes = append(notes, noteKept+w.ptr)
+		}
+	}
+	return keys, notes
+}

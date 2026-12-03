@@ -209,12 +209,27 @@ note that mise's `config.toml` outranks its `conf.d`. An untouched
 `~/.config/nvim` is marked with `.athome`; a config of your own is left alone and
 reported (`nvim: your own config, athome's not installed`).
 
+The tools with no include mechanism (starship, gh, bat, bottom, btm, lazygit,
+lazydocker, zed, opencode, opensessions, fastfetch, matterhorn, superfile,
+worktrunk and `direnv.toml`) are your files too. athome keeps only the keys it
+wants in them, as a three-way merge per key, and edits by splicing bytes, so your
+comments, ordering and unknown keys stay as they are:
+
+- A key you never set is added; one at the value athome last wrote follows athome's
+  new value.
+- A key you changed is kept, and `athome status` lists `kept your value: <key>`.
+- A key you deleted stays deleted (`removed by you: <key>`).
+- A file that does not parse is left alone (`could not parse: <path>`).
+- The first edit of a file puts the original in the backup folder.
+
+Zed's `keymap.json` and the smug project files are replaced whole, only while they
+are still what athome last wrote; otherwise they are kept and reported. athome's
+wanted keys live in `~/.config/athome/files/<tool>/` (source:
+`home/dot_config/athome/files/`).
+
 Every other file under `home/` is athome's, whole. If you edit one live, the next
 apply replaces it, and a copy of your edit is first moved to the backup folder
-(`athome status` lists `backed up your edit: <path>`). The tools without an include
-mechanism (starship, gh, bat, bottom, lazygit, zed, opencode and a few more) are
-in this group, so keep their settings in the repo or capture them with `mise run
-save`.
+(`athome status` lists `backed up your edit: <path>`).
 
 ## Managing drift (don't lose live edits!)
 

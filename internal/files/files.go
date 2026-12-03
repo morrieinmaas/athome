@@ -1,6 +1,7 @@
 // Package files owns every edit athome makes to a file the user owns: one
-// marked include line, marked gitconfig blocks, or add-only keys in
-// ~/.aws/config. Anything it must move goes to the run's backup folder.
+// marked include line, marked gitconfig blocks, add-only keys in ~/.aws/config,
+// or a tracked key merge into the config of a tool with no include. Anything it
+// must move goes to the run's backup folder.
 package files
 
 import (

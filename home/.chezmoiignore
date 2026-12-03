@@ -12,6 +12,7 @@ Library/**
 .config/quickshell/**
 .config/noctalia/**
 .config/fastfetch/**
+.config/athome/files/fastfetch/**
 .config/greetd/**
 .config/systemd/**
 .config/autostart/**

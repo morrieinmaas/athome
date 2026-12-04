@@ -105,8 +105,12 @@ func TestSeededFileWithOneLineObjects(t *testing.T) {
 	next := strings.NewReplacer(`"small"`, `"big"`, `"arch"`, `"gentoo"`, "json_schema.json", "schema2.json").Replace(string(shipped))
 	f.write(".config/athome/files/fastfetch/config.jsonc", next)
 	f.sync()
+	f.assertFile(".config/fastfetch/config.jsonc", next) // untouched since athome wrote it: the fragment replaces it
+	again := strings.NewReplacer(`"big"`, `"huge"`, `"gentoo"`, `"nix"`, "schema2.json", "schema3.json").Replace(next)
+	f.write(".config/athome/files/fastfetch/config.jsonc", again)
+	f.sync()
 	got := f.read(".config/fastfetch/config.jsonc")
-	if !strings.Contains(got, "schema2.json") || strings.Contains(got, `"big"`) || strings.Contains(got, "gentoo") {
+	if !strings.Contains(got, "schema3.json") || strings.Contains(got, `"huge"`) || strings.Contains(got, `"nix"`) {
 		t.Errorf("the one-line keys must stay and the others merge:\n%s", got)
 	}
 	f.wantReport("kept your value: /logo/type")

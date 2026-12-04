@@ -191,10 +191,16 @@ func (m *merged) onlyAthomes() bool {
 // leafAt is the value at ptr in the file as it is now.
 func (m *merged) leafAt(c codec, ptr string) (leaf, error) { return leafIn(c, m.data, ptr) }
 
+// readBack names a failure to read athome's own output again: the merge failed,
+// not the user's file.
+func readBack(err error) error {
+	return fmt.Errorf("the edit leaves a file that does not read: %v", err)
+}
+
 func leafIn(c codec, data []byte, ptr string) (leaf, error) {
 	ls, err := leavesOf(c, data)
 	if err != nil {
-		return leaf{}, err
+		return leaf{}, readBack(err)
 	}
 	if i := slices.IndexFunc(ls, func(l leaf) bool { return l.ptr == ptr }); i >= 0 {
 		return ls[i], nil

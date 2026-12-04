@@ -72,7 +72,7 @@ func mergeKeys(c codec, data []byte, want []leaf, rec record) (m merged, err err
 	}
 	cur, err := leavesOf(c, m.data) // the drops changed the file
 	if err != nil {
-		return merged{}, err
+		return merged{}, readBack(err)
 	}
 	v := newView(cur)
 	for _, w := range want {

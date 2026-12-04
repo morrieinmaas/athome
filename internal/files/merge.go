@@ -60,7 +60,7 @@ func norm(v any) any {
 		if n, ok := v.(json.Number); ok {
 			return n
 		}
-		return rv.String()
+		return strings.ReplaceAll(rv.String(), "\r\n", "\n") // a file with CRLF decodes a multi-line string with them
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return json.Number(strconv.FormatInt(rv.Int(), 10))
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:

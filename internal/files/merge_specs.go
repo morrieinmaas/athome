@@ -51,6 +51,16 @@ func leafValues(ls []leaf) map[string]any {
 	return m
 }
 
+// wholeRecord is the record of a file athome wrote whole: every value, on the
+// lines R14 lets athome own, and every other line (comments, headers).
+func wholeRecord(file []byte, ls []leaf) record {
+	lines := leafLines(ls)
+	if other := otherLines(file, lines); len(other) > 0 {
+		lines[rootPtr] = other
+	}
+	return record{keys: leafValues(ls), lines: lines}
+}
+
 // leafLines is the lines each value is written on, by pointer. A line that more
 // than one value sits on (a JSONC object written on one line) is recorded for
 // none: an edit of one of them would change the other's line, and R11 does not

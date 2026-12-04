@@ -166,7 +166,7 @@ func (s sectioned) add(data []byte, l leaf) ([]byte, string, error) {
 	}
 	parts := ptrParts(l.ptr)
 	table, name := parts[:len(parts)-1], parts[len(parts)-1]
-	if d.tables[l.ptr] != nil || underAny(d.arrays, ptrOf(table)) || d.taken(ptrOf(table)) {
+	if d.tables[l.ptr] != nil || underAny(d.arrays, l.ptr) || underAny(d.arrays, ptrOf(table)) || d.taken(ptrOf(table)) {
 		return nil, "", errClash
 	}
 	br := lineBreak(data)

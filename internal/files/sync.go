@@ -200,8 +200,11 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 		return nil, nil
 	}
 	t := p.st.Targets[sp.rel]
-	m, err := p.mergeFile(sp, want, uf.data, t)
-	if err != nil {
+	var m merged
+	if t.Replace { // athome wrote the whole file and nobody edited it: the fragment replaces it
+		m = merged{data: frag, record: wholeRecord(frag, want)}
+		t.Replace, t.Created = false, true
+	} else if m, err = p.mergeFile(sp, want, uf.data, t); err != nil {
 		p.report(mergeFailure(sp.rel, err))
 		return nil, nil
 	}

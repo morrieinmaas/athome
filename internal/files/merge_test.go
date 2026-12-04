@@ -367,3 +367,40 @@ func TestMergeSettles(t *testing.T) {
 	}
 	f.assertFile(starship, "x = 1\na = 1\n\n[t]\nb = 2\n")
 }
+
+// A key adoption left the user's is reported until athome takes it over or the
+// fragment drops it.
+func TestKeptClearsWhenAthomeTakesTheKeyOver(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "b = 9\n")
+	f.write(starshipFr, "b = 2\n")
+	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"adopt":true}}}`, starship))
+	f.sync()
+	f.wantReport("kept your value: /b")
+	f.settled()
+	f.write(starship, "") // the user deletes the key
+	f.sync()
+	f.assertFile(starship, "b = 2\n")
+	for _, r := range f.state().Reports {
+		t.Errorf("report %q after athome took /b over", r)
+	}
+	f.write(starshipFr, "b = 3\n")
+	f.sync()
+	f.assertFile(starship, "b = 3\n")
+	f.settled()
+}
+
+func TestKeptClearsWhenFragmentDropsKey(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "b = 9\n")
+	f.write(starshipFr, "b = 2\n")
+	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"adopt":true}}}`, starship))
+	f.sync()
+	f.wantReport("kept your value: /b")
+	f.write(starshipFr, "c = 1\n")
+	f.sync()
+	for _, r := range f.state().Reports {
+		t.Errorf("report %q after the fragment dropped /b", r)
+	}
+	f.settled()
+}

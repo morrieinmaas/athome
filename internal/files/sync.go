@@ -213,16 +213,7 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 		p.report(mergeFailure(sp.rel, err))
 		return nil, nil
 	}
-	// A key adoption left the user's is reported on every sync, until the
-	// fragment no longer wants it.
-	t.Kept = slices.DeleteFunc(union(t.Kept, adopted), func(ptr string) bool {
-		return !slices.ContainsFunc(want, func(w leaf) bool { return w.ptr == ptr })
-	})
-	for _, ptr := range t.Kept {
-		if n := noteKept + ptr; !slices.Contains(m.notes, n) {
-			m.notes = append(m.notes, n)
-		}
-	}
+	t.Kept = keptNotes(&m, union(t.Kept, adopted), want)
 	t.Keys, t.Lines, t.Adopt = m.keys, m.lines, false
 	for _, n := range m.notes {
 		p.report(n + " (" + sp.rel + ")")
@@ -237,6 +228,22 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	backup := uf.existed && !t.Backed
 	t.Backed = t.Backed || backup
 	return []edit{{rel: sp.rel, file: uf, data: string(m.data), backup: backup, remove: remove, target: t}}, nil
+}
+
+// keptNotes reports the keys adoption left the user's on every sync, and
+// returns those that still are: the fragment still wants them, and athome has not
+// taken them over (the user deleted the key and the merge wrote it).
+func keptNotes(m *merged, kept []string, want []leaf) []string {
+	kept = slices.DeleteFunc(kept, func(ptr string) bool {
+		_, taken := m.keys[ptr]
+		return taken || !slices.ContainsFunc(want, func(w leaf) bool { return w.ptr == ptr })
+	})
+	for _, ptr := range kept {
+		if n := noteKept + ptr; !slices.Contains(m.notes, n) {
+			m.notes = append(m.notes, n)
+		}
+	}
+	return kept
 }
 
 // mergeFile is the key merge of one file against what the fragment wants; a

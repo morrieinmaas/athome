@@ -27,8 +27,14 @@ func Unsync(home string, backup func(path string) (string, error)) error {
 			if err := s.unsyncFile(sp.rel, backup, strip); err != nil {
 				return err
 			}
+			if err := s.done(sp.rel); err != nil {
+				return err
+			}
 		}
 		if err := s.unsyncFile(".gitconfig", backup, func(l []string, _ Target) []string { return stripGit(l) }); err != nil {
+			return err
+		}
+		if err := s.done(".gitconfig"); err != nil {
 			return err
 		}
 		kept, failures := map[string]Target{}, []string(nil)
@@ -39,6 +45,8 @@ func Unsync(home string, backup func(path string) (string, error)) error {
 			}
 			if failure != "" { // not undone: the file keeps its record
 				kept[sp.rel], failures = s.st.Targets[sp.rel], append(failures, failure)
+			} else if err := s.done(sp.rel); err != nil {
+				return err
 			}
 		}
 		frag, _ := os.ReadFile(s.abs(".config/athome/files/aws/config"))
@@ -47,6 +55,13 @@ func Unsync(home string, backup func(path string) (string, error)) error {
 		maps.Copy(s.st.Targets, kept)
 		return err
 	})
+}
+
+// done saves the state without a target whose file is undone, so a later
+// failure of the run leaves the others as they are.
+func (s *session) done(rel string) error {
+	delete(s.st.Targets, rel)
+	return saveState(s.home, s.st)
 }
 
 // existing reads a user file to undo; ok is false when there is none.

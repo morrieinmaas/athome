@@ -378,10 +378,12 @@ func (yamlC) add(data []byte, l leaf) ([]byte, string, error) {
 	cur, depth := d.conts[""], 0
 	for ; depth < len(parts)-1; depth++ {
 		next, ok := d.conts[ptrOf(parts[:depth+1])]
-		if !ok {
-			if d.find(ptrOf(parts[:depth+1])) != nil {
+		if e := d.find(ptrOf(parts[:depth+1])); !ok && e != nil {
+			if e.list || e.val != nil || e.vs != e.ve {
 				return nil, "", errClash
 			}
+			next = ycont{indent: e.indent + 2, end: e.le} // a null: the `n:` of a map that was emptied
+		} else if !ok {
 			break
 		}
 		cur = next

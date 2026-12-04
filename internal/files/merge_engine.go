@@ -139,7 +139,7 @@ func (m *merged) apply(c codec, v view, keys map[string]any, w leaf) error {
 			m.notes = append(m.notes, noteKept+w.ptr)
 		}
 		m.forget(w.ptr)
-	case !there && clash(v, w.ptr):
+	case !there && m.clash(v, w.ptr):
 		m.notes = append(m.notes, noteKept+w.ptr)
 		m.forget(w.ptr)
 	case !there && !recorded:
@@ -258,14 +258,28 @@ func isEmptyMap(v any) bool {
 }
 
 // clash is true when the file holds a container where ptr is a value, or a
-// value where ptr needs a container; such a key is the user's and left alone.
-func clash(v view, ptr string) bool {
+// value where ptr needs a container; such a key is the user's and left alone. A
+// null value on a line athome wrote (the `n:` of a map it emptied) is a
+// container athome may fill again.
+func (m *merged) clash(v view, ptr string) bool {
 	for p, val := range v.have {
-		if strings.HasPrefix(p, ptr+"/") || strings.HasPrefix(ptr, p+"/") && (v.fixed[p] || !isEmptyMap(val)) {
+		if strings.HasPrefix(p, ptr+"/") || strings.HasPrefix(ptr, p+"/") && (v.fixed[p] || !isEmptyMap(val) && !m.emptied(v, p)) {
 			return true
 		}
 	}
 	return false
 }
 
-func parentPtr(ptr string) string { return ptr[:strings.LastIndex(ptr, "/")] }
+// emptied is true for a null value whose line is one athome wrote for the
+// pointer or for a container around it.
+func (m *merged) emptied(v view, ptr string) bool {
+	if v.have[ptr] != nil {
+		return false
+	}
+	for q := range m.lines {
+		if (q == ptr || strings.HasPrefix(ptr, q+"/")) && m.owns(q, v.text[ptr]) {
+			return true
+		}
+	}
+	return false
+}

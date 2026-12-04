@@ -304,3 +304,21 @@ func TestTeardownMerge(t *testing.T) {
 		t.Errorf("starship.toml = %q, want the input back", got)
 	}
 }
+
+// A file the sync made is moved to the run's backup folder by the real teardown.
+func TestTeardownMergeCreatedFile(t *testing.T) {
+	r := newRig(t)
+	r.isolate(t)
+	r.put(t, ".config/athome/files/starship/starship.toml", "add_newline = false\n")
+	r.sync(t)
+	if got := r.get(t, ".config/starship.toml"); got != "add_newline = false\n" {
+		t.Fatalf("sync wrote %q", got)
+	}
+	r.teardown(t)
+	if exists(filepath.Join(r.home, ".config/starship.toml")) {
+		t.Error("starship.toml, which the sync made, is still there")
+	}
+	if got, ok := r.backedUp(t, ".config/starship.toml"); !ok || got != "add_newline = false\n" {
+		t.Errorf("backup of starship.toml = %q (found %v)", got, ok)
+	}
+}

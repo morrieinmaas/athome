@@ -23,7 +23,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 
 ### State
 
-- A1's `state.json` target entry gains `keys`: a JSON Pointer into the parsed file mapped to athome's last-written value; `""` is the whole file.
+- A1's `state.json` target entry gains, for a merge target: `keys`, a JSON Pointer into the parsed file mapped to athome's last-written value (`""` is the whole file); `lines`, the exact lines athome wrote by pointer (R11); `adopt`, set by `files-migrate` for a file edited before the upgrade, so the next sync seeds `keys` from what matches the fragment; and `backedUp`, true once the original is in a backup folder.
 
 ### Merge rule per key path
 

@@ -430,3 +430,53 @@ func TestAFragmentThatDoesNotParseIsNamed(t *testing.T) {
 	f.wantMerge(starship, starshipFr, "x = 1\n", "a = = 1\n", "", "x = 1\n")
 	f.wantReport("could not parse: " + starshipFr)
 }
+
+// A map athome emptied can be filled again: a renamed key is written, not kept.
+func TestRenamedKeyInAContainerAthomeMade(t *testing.T) {
+	cases := []struct{ name, rel, frag, in, first, second, want string }{
+		{"toml", starship, starshipFr, "a = 1\n", "[n]\nx = 1\n", "[n]\ny = 1\n", "a = 1\n\n[n]\ny = 1\n"},
+		{"yaml", ghCfg, ghFr, "a: 1\n", "n:\n  x: 1\n", "n:\n  y: 1\n", "a: 1\nn:\n  y: 1\n"},
+		{"jsonc", zedSet, zedSetFr, "{\n  \"a\": 1\n}\n", "{\"n\": {\"x\": 1}}\n", "{\"n\": {\"y\": 1}}\n", "{\n  \"a\": 1,\n  \"n\": {\n    \"y\": 1\n  }\n}\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFx(t)
+			f.write(c.rel, c.in)
+			f.write(c.frag, c.first)
+			f.sync()
+			f.write(c.frag, c.second)
+			f.sync()
+			f.assertFile(c.rel, c.want)
+			for _, r := range f.state().Reports {
+				if strings.HasPrefix(r, "kept your value") {
+					t.Errorf("report %q: the renamed key is athome's to write", r)
+				}
+			}
+		})
+	}
+}
+
+// Teardown saves the state of a target once its file is undone, so a later
+// failure leaves the others right.
+func TestTeardownSavesStatePerTarget(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "x = 1\n")
+	f.write(starshipFr, "a = 1\n")
+	f.write(ghCfg, "z: 1\n")
+	f.write(ghFr, "editor: nvim\n")
+	f.sync()
+	dir := f.path(".config/gh")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	err := files.Unsync(f.home, func(p string) (string, error) { return p, nil })
+	if err2 := os.Chmod(dir, 0o755); err2 != nil {
+		t.Fatal(err2)
+	}
+	if err == nil {
+		t.Skip("the directory is writable anyway (root)")
+	}
+	f.assertFile(starship, "x = 1\n")
+	f.sync()
+	f.assertFile(starship, "x = 1\na = 1\n")
+}

@@ -161,6 +161,11 @@ func TestComparisonKeepsDigitsAndBytes(t *testing.T) {
 	if err != nil || string(m.data) != "[s]\na = \xff\n" || len(m.notes) != 1 {
 		t.Errorf("invalid UTF-8: %q %v %v, want kept", m.data, m.notes, err)
 	}
+	want = []leaf{{ptr: "/a", val: norm(1), raw: "1"}}
+	m, err = mergeKeys(jsoncCodec, []byte("{\n  \"a\": 9007199254740993\n}\n"), want, record{keys: map[string]any{"/a": norm(9007199254740992)}, lines: map[string][]string{"/a": {"  \"a\": 9007199254740992"}}})
+	if err != nil || string(m.data) != "{\n  \"a\": 9007199254740993\n}\n" || len(m.notes) != 1 {
+		t.Errorf("JSONC big integer: %q %v %v, want kept", m.data, m.notes, err)
+	}
 }
 
 // A YAML flow value has no source text of its own to compare; the reference

@@ -528,3 +528,53 @@ func TestCreatedFileEmptiedByASyncGoesToBackup(t *testing.T) {
 		t.Errorf("backups = %v, want the file the sync emptied and the one teardown moved", m)
 	}
 }
+
+// R13: a YAML key with no value is an empty map, as `{}` is in JSONC.
+func TestYAMLKeyWithNoValueIsAnEmptyMap(t *testing.T) {
+	t.Run("filled again after teardown", func(t *testing.T) {
+		f := newFx(t)
+		f.write(lazygit, "# athome\n")
+		f.write(lazygitFr, "gui:\n  showIcons: true\n")
+		f.sync()
+		f.assertFile(lazygit, "# athome\ngui:\n  showIcons: true\n")
+		if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+			t.Fatal(err)
+		}
+		f.assertFile(lazygit, "# athome\ngui:\n")
+		f.sync()
+		f.assertFile(lazygit, "# athome\ngui:\n  showIcons: true\n")
+	})
+	t.Run("renamed after the user deleted a sibling", func(t *testing.T) {
+		f := newFx(t)
+		f.wantMerge(lazygit, lazygitFr, "gui:\n  theme: x\n", "gui:\n  showIcons: true\n", "", "gui:\n  theme: x\n  showIcons: true\n")
+		f.write(lazygit, "gui:\n  showIcons: true\n")
+		f.write(lazygitFr, "gui:\n  nerdFonts: true\n")
+		f.sync()
+		f.assertFile(lazygit, "gui:\n  nerdFonts: true\n")
+	})
+	t.Run("a value wanted where the user has none", func(t *testing.T) {
+		f := newFx(t)
+		f.wantMerge(ghCfg, ghFr, "editor:\n", "editor: nvim\n", "", "editor:\n")
+		f.wantReport("kept your value: /editor")
+	})
+}
+
+// A file athome wrote whole and that was never edited is its own: teardown
+// moves it to backup, comments and headers included.
+func TestSeededWholeFileGoesToBackup(t *testing.T) {
+	f := newFx(t)
+	const in = "# athome starship\n\n[character]\n"
+	f.write(starship, in)
+	if err := files.Migrate(f.env(), files.MigrateInput{LastRender: map[string]string{starship: sha(in)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Unsync(f.home, files.NewLazyRun(f.home, fixedClock()).Backup); err != nil {
+		t.Fatal(err)
+	}
+	if f.exists(starship) {
+		t.Error("the file athome wrote is still there")
+	}
+	if m, _ := filepath.Glob(f.path(".local/state/athome/backup/*/" + starship)); len(m) != 1 {
+		t.Errorf("backups = %v, want one", m)
+	}
+}

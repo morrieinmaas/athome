@@ -19,9 +19,7 @@ type secLeaf struct {
 }
 
 type secTable struct {
-	hs, he int // header line
-	last   int // end of the table's last entry, else of its header
-	end    int // start of the next header, or the end of the file
+	last int // end of the table's last entry, else of its header
 }
 
 // secDoc is a file of top-level entries followed by tables or sections.
@@ -46,23 +44,15 @@ func newSecBuilder(data []byte) *secBuilder {
 	return &secBuilder{doc: &secDoc{tables: map[string]*secTable{}, rootEnd: -1, firstHdr: len(data), data: data, ix: newLineIndex(data)}}
 }
 
-func (b *secBuilder) closeTable(at int) {
-	if t := b.doc.tables[b.cur]; t != nil {
-		t.end = at
-	}
-}
-
 // table starts the table at ptr, whose header is data[hs:he].
 func (b *secBuilder) table(ptr string, hs, he int) {
-	b.closeTable(hs)
 	b.doc.firstHdr = min(b.doc.firstHdr, hs)
-	b.doc.tables[ptr] = &secTable{hs: hs, he: he, last: he, end: len(b.doc.data)}
+	b.doc.tables[ptr] = &secTable{last: he}
 	b.cur, b.skip = ptr, false
 }
 
 // unsupported starts a table whose entries are never merged.
 func (b *secBuilder) unsupported(hs int) {
-	b.closeTable(hs)
 	b.doc.firstHdr = min(b.doc.firstHdr, hs)
 	b.cur, b.skip = "\x00", true
 }
@@ -251,7 +241,6 @@ func scanTOML(data []byte) (*secDoc, error) {
 			return nil, err
 		}
 	}
-	s.b.closeTable(len(data))
 	s.b.doc.arrays = s.arrays
 	return s.b.doc, p.Error()
 }
@@ -358,6 +347,5 @@ func scanINI(data []byte) (*secDoc, error) {
 		}
 		ls = le
 	}
-	b.closeTable(len(data))
 	return b.doc, nil
 }

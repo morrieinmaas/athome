@@ -139,6 +139,9 @@ func (d *ydoc) mapping(m *yaml.Node, ptr string) {
 		}
 		val, err := yamlValue(v)
 		d.fail(err)
+		if emptyNull(v) { // a key with no value text is an empty map, as `{}` is in JSON
+			val = map[string]any{}
+		}
 		e.val, e.raw = norm(val), string(d.data[e.vs:e.ve])
 		e.text, e.line = d.lines.at(d.data, e.ls, e.le)
 		d.ents = append(d.ents, e)
@@ -379,10 +382,10 @@ func (yamlC) add(data []byte, l leaf) ([]byte, string, error) {
 	for ; depth < len(parts)-1; depth++ {
 		next, ok := d.conts[ptrOf(parts[:depth+1])]
 		if e := d.find(ptrOf(parts[:depth+1])); !ok && e != nil {
-			if e.list || e.val != nil || e.vs != e.ve {
+			if e.list || e.fixed || !isEmptyMap(e.val) || e.vs != e.ve {
 				return nil, "", errClash
 			}
-			next = ycont{indent: e.indent + 2, end: e.le} // a null: the `n:` of a map that was emptied
+			next = ycont{indent: e.indent + 2, end: e.le} // a key with no value is an empty map
 		} else if !ok {
 			break
 		}

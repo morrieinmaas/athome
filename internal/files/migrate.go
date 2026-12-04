@@ -216,7 +216,10 @@ func (m *migrator) seedMerge() error {
 			if err != nil {
 				continue // the sync reports a file that does not parse
 			}
-			t.Keys, t.Lines = leafValues(have), leafLines(have)
+			t.Keys, t.Lines, t.Created = leafValues(have), leafLines(have), true
+			if other := otherLines(b, t.Lines); len(other) > 0 {
+				t.Lines[rootPtr] = other
+			}
 		}
 		m.did = true
 		m.st.Targets[sp.rel] = t
@@ -248,4 +251,18 @@ func (m *migrator) safetyNet() error {
 func (m *migrator) marked() bool {
 	_, err := os.Lstat(m.abs(nvimMarker))
 	return err == nil
+}
+
+// otherLines is the lines of a file that no value sits on (comments, headers,
+// parent lines): with a file athome wrote whole, they are athome's too.
+func otherLines(file []byte, valueLines map[string][]string) []string {
+	left := splitLines(file)
+	for _, ls := range valueLines {
+		for _, l := range ls {
+			if i := slices.Index(left, l); i >= 0 {
+				left = slices.Delete(left, i, i+1)
+			}
+		}
+	}
+	return slices.DeleteFunc(left, blankLine)
 }

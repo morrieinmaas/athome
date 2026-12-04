@@ -148,6 +148,9 @@ func (m *merged) apply(c codec, v view, keys map[string]any, w leaf) error {
 		m.notes = append(m.notes, noteRemoved+w.ptr)
 		m.forget(w.ptr)
 	case !recorded:
+		if isEmptyMap(have) && !isEmptyMap(w.val) { // a container where a value is wanted
+			m.notes = append(m.notes, noteKept+w.ptr)
+		}
 	case reflect.DeepEqual(have, rec) && m.owns(w.ptr, v.text[w.ptr]):
 		err = m.update(c, w, have)
 	case reflect.DeepEqual(have, w.val): // the user's value is the wanted one, and stays theirs
@@ -225,13 +228,12 @@ func (m *merged) check(c codec, data []byte, orig []leaf) error {
 	if err != nil {
 		return err
 	}
-	origView := newView(orig)
 	for _, l := range orig {
 		if _, planned := m.plan[l.ptr]; planned || m.gone[l.ptr] {
 			continue
 		}
 		_, there := out[l.ptr]
-		if filled := !there && (isEmptyMap(l.val) || l.val == nil && m.emptied(origView, l.ptr)) && m.filled(l.ptr); !filled && !(there && same(l.ptr)) {
+		if filled := !there && isEmptyMap(l.val) && m.filled(l.ptr); !filled && !(there && same(l.ptr) && reflect.DeepEqual(out[l.ptr].val, l.val)) {
 			return fmt.Errorf("the merge would change %s, which it does not own", l.ptr)
 		}
 	}
@@ -259,26 +261,11 @@ func isEmptyMap(v any) bool {
 }
 
 // clash is true when the file holds a container where ptr is a value, or a
-// value where ptr needs a container; such a key is the user's and left alone. A
-// null value on a line athome wrote (the `n:` of a map it emptied) is a
-// container athome may fill again.
+// value where ptr needs a container; such a key is the user's and left alone.
+// An empty container (JSONC `{}`, a YAML key with no value) can be filled.
 func (m *merged) clash(v view, ptr string) bool {
 	for p, val := range v.have {
-		if strings.HasPrefix(p, ptr+"/") || strings.HasPrefix(ptr, p+"/") && (v.fixed[p] || !isEmptyMap(val) && !m.emptied(v, p)) {
-			return true
-		}
-	}
-	return false
-}
-
-// emptied is true for a null value whose line is one athome wrote for the
-// pointer or for a container around it.
-func (m *merged) emptied(v view, ptr string) bool {
-	if v.have[ptr] != nil {
-		return false
-	}
-	for q := range m.lines {
-		if (q == ptr || strings.HasPrefix(ptr, q+"/")) && m.owns(q, v.text[ptr]) {
+		if strings.HasPrefix(p, ptr+"/") || strings.HasPrefix(ptr, p+"/") && (v.fixed[p] || !isEmptyMap(val)) {
 			return true
 		}
 	}

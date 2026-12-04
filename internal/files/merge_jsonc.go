@@ -75,7 +75,9 @@ func checkJSONKeys(v hujson.Value) error {
 func jsonDecode(v hujson.Value) (out any, err error) {
 	c := hujson.Value{Value: v.Value}.Clone()
 	c.Standardize()
-	return out, json.Unmarshal(c.Pack(), &out)
+	dec := json.NewDecoder(bytes.NewReader(c.Pack()))
+	dec.UseNumber()
+	return out, dec.Decode(&out)
 }
 
 func (jsoncC) leaves(data []byte) (out []leaf, err error) {

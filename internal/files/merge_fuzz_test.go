@@ -61,7 +61,7 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 	_, isJSON := c.(jsoncC)
 	lineKey := func(l string) string {
 		if isJSON {
-			return strings.TrimRight(l, ", \t")
+			return jsonLineKey(l)
 		}
 		return l
 	}

@@ -81,8 +81,8 @@ func (s *session) unsyncMerge(sp mergeSpec, backup func(string) (string, error))
 	if !ok || err != nil {
 		return "", err
 	}
-	t := s.st.Targets[sp.rel]
-	if len(t.Keys) == 0 && len(t.Lines) == 0 {
+	t, known := s.st.Targets[sp.rel]
+	if !known || len(t.Keys) == 0 && len(t.Lines) == 0 && !t.Created {
 		return "", nil
 	}
 	m, err := mergeKeys(sp.c, uf.data, nil, record{keys: t.Keys, lines: t.Lines})

@@ -277,7 +277,12 @@ func addMember(host *hujson.Value, body []byte, chain []string, raw, br string) 
 	if err != nil {
 		return err
 	}
-	m := hujson.ObjectMember{Name: hujson.Value{BeforeExtra: hujson.Extra(br + ind), Value: jsonStr(chain[0])}, Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: val}}
+	// A comment that ends the last member's line stays on that line, after the comma.
+	before := br + ind
+	if end := strings.Index(string(o.AfterExtra), "\n"); end > 0 && !hujson.Extra(o.AfterExtra[:end]).IsStandard() {
+		before, o.AfterExtra = string(o.AfterExtra[:end])+before, o.AfterExtra[end:]
+	}
+	m := hujson.ObjectMember{Name: hujson.Value{BeforeExtra: hujson.Extra(before), Value: jsonStr(chain[0])}, Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: val}}
 	if trailing {
 		m.Value.AfterExtra = hujson.Extra{}
 	}

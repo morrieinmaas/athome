@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -33,11 +34,20 @@ func splitLines(data []byte) []string {
 
 func blankLine(l string) bool { return strings.TrimSpace(l) == "" }
 
-// lineKey is a line as the guard compares it: JSON lines without the comma that
-// follows a member, which an add or a delete of the next member moves.
+// commaBeforeComment is the comma between a JSON member and a comment that ends
+// its line.
+var commaBeforeComment = regexp.MustCompile(`,(\s*(?://.*|/\*.*?\*/))\s*$`)
+
+// jsonLineKey is a JSON line without the comma that follows a member (which an
+// add or a delete of the next member moves), before a trailing comment or not.
+func jsonLineKey(l string) string {
+	return strings.TrimRight(commaBeforeComment.ReplaceAllString(l, "$1"), ", \t")
+}
+
+// lineKey is a line as the guard compares it.
 func (m *merged) lineKey(l string) string {
 	if m.json {
-		return strings.TrimRight(l, ", \t")
+		return jsonLineKey(l)
 	}
 	return l
 }

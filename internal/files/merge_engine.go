@@ -225,12 +225,13 @@ func (m *merged) check(c codec, data []byte, orig []leaf) error {
 	if err != nil {
 		return err
 	}
+	origView := newView(orig)
 	for _, l := range orig {
 		if _, planned := m.plan[l.ptr]; planned || m.gone[l.ptr] {
 			continue
 		}
 		_, there := out[l.ptr]
-		if filled := !there && isEmptyMap(l.val) && m.filled(l.ptr); !filled && !(there && same(l.ptr)) {
+		if filled := !there && (isEmptyMap(l.val) || l.val == nil && m.emptied(origView, l.ptr)) && m.filled(l.ptr); !filled && !(there && same(l.ptr)) {
 			return fmt.Errorf("the merge would change %s, which it does not own", l.ptr)
 		}
 	}

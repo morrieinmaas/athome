@@ -480,3 +480,51 @@ func TestTeardownSavesStatePerTarget(t *testing.T) {
 	f.sync()
 	f.assertFile(starship, "x = 1\na = 1\n")
 }
+
+// A map athome emptied in one sync is filled again in a later one.
+func TestEmptiedYAMLMapIsFilledInALaterSync(t *testing.T) {
+	f := newFx(t)
+	f.write(ghCfg, "a: 1\n")
+	for _, frag := range []string{"n:\n  x: 1\n", "z: 1\n", "n:\n  y: 1\n"} {
+		f.write(ghFr, frag)
+		f.sync()
+	}
+	f.assertFile(ghCfg, "a: 1\nn:\n  y: 1\n")
+	for _, r := range f.state().Reports {
+		t.Errorf("report %q", r)
+	}
+}
+
+// A comment on a member's line stays on it when a member is added after it or
+// dropped below it.
+func TestJSONCLineCommentSurvivesAnAddAndADrop(t *testing.T) {
+	f := newFx(t)
+	f.wantMerge(zedSet, zedSetFr, "{\n  \"a\": 1 // mine\n}\n", "{\"b\": 2}\n", "", "{\n  \"a\": 1, // mine\n  \"b\": 2\n}\n")
+	f.write(zedSetFr, "{}\n")
+	f.sync()
+	f.assertFile(zedSet, "{\n  \"a\": 1 // mine\n}\n")
+
+	g := newFx(t)
+	g.wantMerge(zedSet, zedSetFr, "{\n  \"a\": 1, // mine\n}\n", "{\"b\": 2}\n", "", "{\n  \"a\": 1, // mine\n  \"b\": 2,\n}\n")
+	g.write(zedSetFr, "{}\n")
+	g.sync()
+	g.assertFile(zedSet, "{\n  \"a\": 1, // mine\n}\n")
+}
+
+// A file athome made, with every key dropped later, goes to backup at teardown.
+func TestCreatedFileEmptiedByASyncGoesToBackup(t *testing.T) {
+	f := newFx(t)
+	f.write(starshipFr, "a = 1\n")
+	f.sync()
+	f.write(starshipFr, "\n")
+	f.sync()
+	if err := files.Unsync(f.home, files.NewLazyRun(f.home, fixedClock()).Backup); err != nil {
+		t.Fatal(err)
+	}
+	if f.exists(starship) {
+		t.Error("the emptied file athome made is still there")
+	}
+	if m, _ := filepath.Glob(f.path(".local/state/athome/backup/*/" + starship)); len(m) < 2 {
+		t.Errorf("backups = %v, want the file the sync emptied and the one teardown moved", m)
+	}
+}

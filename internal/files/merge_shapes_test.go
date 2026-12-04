@@ -578,3 +578,35 @@ func TestSeededWholeFileGoesToBackup(t *testing.T) {
 		t.Errorf("backups = %v, want one", m)
 	}
 }
+
+// The shipped fastfetch file has objects on one line. Seeded untouched, those
+// keys are the user's (R11): nothing aborts, on sync or teardown, and the other
+// keys still merge.
+func TestSeededFileWithOneLineObjects(t *testing.T) {
+	shipped, err := os.ReadFile("../../home/dot_config/athome/files/fastfetch/config.jsonc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFx(t)
+	f.write(".config/fastfetch/config.jsonc", string(shipped))
+	if err := files.Migrate(f.env(), files.MigrateInput{LastRender: map[string]string{".config/fastfetch/config.jsonc": sha(string(shipped))}}); err != nil {
+		t.Fatal(err)
+	}
+	next := strings.NewReplacer(`"small"`, `"big"`, `"arch"`, `"gentoo"`, "json_schema.json", "schema2.json").Replace(string(shipped))
+	f.write(".config/athome/files/fastfetch/config.jsonc", next)
+	f.sync()
+	got := f.read(".config/fastfetch/config.jsonc")
+	if !strings.Contains(got, "schema2.json") || strings.Contains(got, `"big"`) || strings.Contains(got, "gentoo") {
+		t.Errorf("the one-line keys must stay and the others merge:\n%s", got)
+	}
+	f.wantReport("kept your value: /logo/type")
+	f.wantReport("kept your value: /logo/source")
+	if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJSONCCRLFLineCommentOnTheLastMember(t *testing.T) {
+	f := newFx(t)
+	f.wantMerge(zedSet, zedSetFr, "{\r\n  \"a\": 1 // mine\r\n}\r\n", "{\"b\": 2}\n", "", "{\r\n  \"a\": 1, // mine\r\n  \"b\": 2\r\n}\r\n")
+}

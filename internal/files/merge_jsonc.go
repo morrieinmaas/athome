@@ -282,6 +282,7 @@ func addMember(host *hujson.Value, body []byte, chain []string, raw, br string) 
 	// A comment that ends the last member's line stays on that line, after the comma.
 	before := br + ind
 	if end := strings.Index(string(o.AfterExtra), "\n"); end > 0 && !hujson.Extra(o.AfterExtra[:end]).IsStandard() {
+		end = len(strings.TrimSuffix(string(o.AfterExtra[:end]), "\r")) // the line ending stays with the brace
 		before, o.AfterExtra = string(o.AfterExtra[:end])+before, o.AfterExtra[end:]
 	}
 	m := hujson.ObjectMember{Name: hujson.Value{BeforeExtra: hujson.Extra(before), Value: jsonStr(chain[0])}, Value: hujson.Value{BeforeExtra: hujson.Extra(" "), Value: val}}

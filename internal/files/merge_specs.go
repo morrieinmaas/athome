@@ -51,29 +51,54 @@ func leafValues(ls []leaf) map[string]any {
 	return m
 }
 
-// leafLines is the lines each value is written on, by pointer.
+// leafLines is the lines each value is written on, by pointer. A line that more
+// than one value sits on (a JSONC object written on one line) is recorded for
+// none: an edit of one of them would change the other's line, and R11 does not
+// let athome edit a line that is not wholly its own.
 func leafLines(ls []leaf) map[string][]string {
+	sitting := map[int]int{}
+	for _, l := range ls {
+		for i := range splitLines([]byte(l.text)) {
+			sitting[l.line+i]++
+		}
+	}
 	lines := map[string][]string{}
 	for _, l := range ls {
-		lines[l.ptr] = splitLines([]byte(l.text))
+		own := splitLines([]byte(l.text))
+		if soleLines(sitting, l, len(own)) {
+			lines[l.ptr] = own
+		}
 	}
 	return lines
 }
 
+func soleLines(sitting map[int]int, l leaf, n int) bool {
+	for i := 0; i < n; i++ {
+		if sitting[l.line+i] != 1 {
+			return false
+		}
+	}
+	return true
+}
+
 // adopt is the seeding of a file that was edited before athome gave up writing
-// it: a key written exactly as the fragment writes it (the same lines) becomes
-// athome's; any other key the user holds, a changed value or the same value with
-// a comment on its line, is theirs and is reported.
+// it: a key written exactly as the fragment writes it (the same lines, on lines
+// of its own) becomes athome's; any other key the user holds, a changed value or
+// the same value with a comment on its line, is theirs and is reported.
 func adopt(have, want []leaf) (keys map[string]any, lines map[string][]string, notes []string) {
 	cur := map[string]leaf{}
 	for _, l := range have {
 		cur[l.ptr] = l
 	}
+	own := leafLines(have)
 	keys, lines = map[string]any{}, map[string][]string{}
 	for _, w := range want {
-		if l, there := cur[w.ptr]; there && reflect.DeepEqual(l.val, w.val) && slices.Equal(splitLines([]byte(l.text)), splitLines([]byte(w.text))) {
-			keys[w.ptr], lines[w.ptr] = w.val, splitLines([]byte(l.text))
-		} else if there {
+		l, there := cur[w.ptr]
+		switch {
+		case !there:
+		case reflect.DeepEqual(l.val, w.val) && slices.Equal(splitLines([]byte(l.text)), splitLines([]byte(w.text))) && own[w.ptr] != nil:
+			keys[w.ptr], lines[w.ptr] = w.val, own[w.ptr]
+		default:
 			notes = append(notes, noteKept+w.ptr)
 		}
 	}

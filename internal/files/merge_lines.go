@@ -67,6 +67,13 @@ func (m *merged) indexOf(ptr, line string) int {
 	return slices.IndexFunc(m.lines[ptr], func(o string) bool { return m.lineKey(o) == m.lineKey(line) })
 }
 
+// ownsNow is owns for the lines the value is on in the file as it is now, which
+// earlier edits of the run may have changed.
+func (m *merged) ownsNow(c codec, ptr string) bool {
+	l, err := m.leafAt(c, ptr)
+	return err == nil && m.owns(ptr, l.text)
+}
+
 // forget takes back the lines athome wrote for ptr: the key is the user's now.
 func (m *merged) forget(ptr string) { delete(m.lines, ptr) }
 
@@ -149,7 +156,7 @@ func (m *merged) writeLeaf(c codec, out []byte, ptr string) error {
 // the lines of the value are its own, any other line added (a header or brace of
 // a container athome made) belongs to the container named created.
 func (m *merged) writeInsert(c codec, out []byte, ptr, created string) error {
-	added, err := m.guard(out, nil, &[2]int{})
+	added, err := m.guard(out, []string{ptr}, &[2]int{})
 	if err != nil {
 		return err
 	}

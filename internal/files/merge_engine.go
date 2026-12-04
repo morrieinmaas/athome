@@ -91,18 +91,16 @@ func mergeKeys(c codec, data []byte, want []leaf, rec record) (m merged, err err
 	return m, nil
 }
 
-// view is a file's values by pointer, which of them are never edited, and the
-// lines each is written on.
+// view is a file's values by pointer, and which of them are never edited.
 type view struct {
 	have  map[string]any
 	fixed map[string]bool
-	text  map[string]string
 }
 
 func newView(ls []leaf) view {
-	v := view{have: leafValues(ls), fixed: map[string]bool{}, text: map[string]string{}}
+	v := view{have: leafValues(ls), fixed: map[string]bool{}}
 	for _, l := range ls {
-		v.fixed[l.ptr], v.text[l.ptr] = l.fixed, l.text
+		v.fixed[l.ptr] = l.fixed
 	}
 	return v
 }
@@ -115,7 +113,7 @@ func (m *merged) dropUnwanted(c codec, cur []leaf, wanted map[string]bool) error
 		if wanted[ptr] {
 			continue
 		}
-		if have, there := v.have[ptr]; there && !v.fixed[ptr] && reflect.DeepEqual(have, m.keys[ptr]) && m.owns(ptr, v.text[ptr]) {
+		if have, there := v.have[ptr]; there && !v.fixed[ptr] && reflect.DeepEqual(have, m.keys[ptr]) && m.ownsNow(c, ptr) {
 			if err := m.drop(c, ptr); err != nil {
 				return err
 			}
@@ -151,7 +149,7 @@ func (m *merged) apply(c codec, v view, keys map[string]any, w leaf) error {
 		if isEmptyMap(have) && !isEmptyMap(w.val) { // a container where a value is wanted
 			m.notes = append(m.notes, noteKept+w.ptr)
 		}
-	case reflect.DeepEqual(have, rec) && m.owns(w.ptr, v.text[w.ptr]):
+	case reflect.DeepEqual(have, rec) && m.ownsNow(c, w.ptr):
 		err = m.update(c, w, have)
 	case reflect.DeepEqual(have, w.val): // the user's value is the wanted one, and stays theirs
 		delete(m.keys, w.ptr)

@@ -206,7 +206,7 @@ func (m *migrator) seedMerge() error {
 		if err != nil {
 			return err
 		}
-		t := Target{Adopt: !mine, Replace: mine}
+		t := Target{Adopt: !mine}
 		if mine {
 			b, err := os.ReadFile(m.abs(sp.rel))
 			if err != nil {
@@ -217,7 +217,7 @@ func (m *migrator) seedMerge() error {
 				continue // the sync reports a file that does not parse
 			}
 			rec := wholeRecord(b, have)
-			t.Keys, t.Lines, t.Created = rec.keys, rec.lines, true
+			t.Keys, t.Lines, t.Created, t.Replace = rec.keys, rec.lines, true, sum(b)
 		}
 		m.did = true
 		m.st.Targets[sp.rel] = t

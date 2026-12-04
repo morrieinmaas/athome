@@ -34,7 +34,7 @@ type Target struct {
 	Added     []string            `json:"added,omitempty"`
 	Sections  []string            `json:"addedSections,omitempty"` // aws sections athome added whole
 	Keys      map[string]any      `json:"keys,omitempty"`          // merge target: pointer -> the value athome last wrote
-	Replace   bool                `json:"replace,omitempty"`       // merge target untouched since athome wrote it: the next sync writes the fragment whole
+	Replace   string              `json:"replace,omitempty"`       // merge target untouched since athome wrote it: the sha256 of those bytes; the next sync writes the fragment whole while the file still has them
 	Adopt     bool                `json:"adopt,omitempty"`         // merge target edited before A2: seed Keys at the next sync
 	Backed    bool                `json:"backedUp,omitempty"`      // merge target: the original is in a backup folder
 	Lines     map[string][]string `json:"lines,omitempty"`         // merge target: the exact lines athome wrote, by pointer

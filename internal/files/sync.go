@@ -62,11 +62,25 @@ func (s *session) apply(e edit) error {
 	return e.file.write(e.data)
 }
 
+// chezmoiEnv is set by chezmoi while it runs a script. chezmoi holds its state
+// lock then, so a script must not call chezmoi.
+const chezmoiEnv = "CHEZMOI"
+
+const reportMergeWaits = "merge targets wait for athome update or athome files sync (chezmoi is running this)"
+
+// mergeWaits is true inside a chezmoi script on an install that has not
+// migrated: the migration needs chezmoi, which cannot be asked from there, so no
+// merge target is planned, seeded or marked. The next run outside chezmoi is.
+func (p *planner) mergeWaits() bool {
+	return !p.st.Migrated && os.Getenv(chezmoiEnv) == "1"
+}
+
 // migrateFirst runs files-migrate when this install has not: whichever of the
-// step list or the after-apply script runs first, migrate comes before sync.
+// step list or the after-apply script runs first, migrate comes before sync. It
+// never runs inside a chezmoi script (see mergeWaits).
 func (e Env) migrateFirst(ctx context.Context) error {
 	st, err := LoadState(e.Home)
-	if err != nil || st.Migrated || e.MigrateInput == nil {
+	if err != nil || st.Migrated || e.MigrateInput == nil || os.Getenv(chezmoiEnv) == "1" {
 		return err
 	}
 	in, err := e.MigrateInput(ctx)
@@ -112,12 +126,16 @@ func (p *planner) plan() ([]edit, error) {
 		}
 		edits = append(edits, e...)
 	}
-	for _, sp := range mergeSpecs {
-		e, err := p.planMerge(sp)
-		if err != nil {
-			return nil, err
+	if p.mergeWaits() {
+		p.report(reportMergeWaits)
+	} else {
+		for _, sp := range mergeSpecs {
+			e, err := p.planMerge(sp)
+			if err != nil {
+				return nil, err
+			}
+			edits = append(edits, e...)
 		}
-		edits = append(edits, e...)
 	}
 	for _, f := range []func() ([]edit, error){p.planGit, p.planAWS} {
 		e, err := f()

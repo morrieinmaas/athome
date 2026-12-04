@@ -1,6 +1,9 @@
 package files_test
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/morrieinmaas/athome/internal/files"
@@ -124,4 +127,78 @@ func TestMigrateIsPendingUntilItSeeds(t *testing.T) {
 	if pending, err := files.MigratePending(f.env(), in); err != nil || pending {
 		t.Errorf("MigratePending after = %v, %v; want false", pending, err)
 	}
+}
+
+// Sync with MigrateInput set migrates first, once: an untouched file is
+// replaced in one Sync, nothing is pending, and a failing input fails the Sync.
+func TestSyncWithMigrateInput(t *testing.T) {
+	const old = "add_newline = false\n"
+	t.Run("one sync does it all", func(t *testing.T) {
+		f := newFx(t)
+		f.write(starship, old)
+		f.write(starshipFr, "add_newline = true\n")
+		in := files.MigrateInput{LastRender: map[string]string{starship: sha(old)}}
+		calls := 0
+		withInput := func(e *files.Env) {
+			e.MigrateInput = func(context.Context) (files.MigrateInput, error) { calls++; return in, nil }
+		}
+		f.sync(withInput)
+		f.assertFile(starship, "add_newline = true\n")
+		if !strings.Contains(f.read(".local/state/athome/files/state.json"), `"migrated": true`) {
+			t.Error("the state does not say the install migrated")
+		}
+		if pending, err := files.MigratePending(f.env(), in); err != nil || pending {
+			t.Errorf("MigratePending = %v, %v; want false", pending, err)
+		}
+		if pending, err := files.Pending(f.env(withInput)); err != nil || pending {
+			t.Errorf("Pending = %v, %v; want false", pending, err)
+		}
+		before := f.read(".local/state/athome/files/state.json")
+		f.sync(withInput)
+		if after := f.read(".local/state/athome/files/state.json"); after != before || calls != 1 {
+			t.Errorf("a second sync changed the state, or MigrateInput ran %d times", calls)
+		}
+	})
+	t.Run("a failing input fails the sync", func(t *testing.T) {
+		f := newFx(t)
+		f.write(starship, old)
+		f.write(starshipFr, "add_newline = true\n")
+		env := f.env(func(e *files.Env) {
+			e.MigrateInput = func(context.Context) (files.MigrateInput, error) {
+				return files.MigrateInput{}, errors.New("chezmoi is broken")
+			}
+		})
+		if err := files.Sync(context.Background(), env); err == nil {
+			t.Error("Sync ignored a failing MigrateInput")
+		}
+		f.assertFile(starship, old)
+	})
+}
+
+// Inside a chezmoi script chezmoi cannot be asked anything: the merge targets
+// wait, the other targets sync, and a later run outside chezmoi migrates.
+func TestSyncInsideAChezmoiScriptLeavesMergeTargetsWaiting(t *testing.T) {
+	const old = "add_newline = false\n"
+	f := newFx(t)
+	f.write(starship, old)
+	f.write(starshipFr, "add_newline = true\n")
+	in := files.MigrateInput{LastRender: map[string]string{starship: sha(old)}}
+	calls := 0
+	withInput := func(e *files.Env) {
+		e.MigrateInput = func(context.Context) (files.MigrateInput, error) { calls++; return in, nil }
+	}
+	t.Setenv("CHEZMOI", "1")
+	f.sync(withInput)
+	f.assertFile(starship, old)
+	f.assertFile(".zshrc", pair(".zshrc")) // the other targets still sync
+	if calls != 0 {
+		t.Errorf("MigrateInput ran inside a chezmoi script")
+	}
+	f.wantReport("merge targets wait")
+	if st := f.state(); len(st.Targets[starship].Keys) != 0 {
+		t.Errorf("a merge target was touched: %+v", st.Targets[starship])
+	}
+	t.Setenv("CHEZMOI", "")
+	f.sync(withInput)
+	f.assertFile(starship, "add_newline = true\n")
 }

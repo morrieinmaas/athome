@@ -142,7 +142,7 @@ Some files in your home folder are yours, and tools append to them too (an
 installer adds its completion line to `~/.zshrc`, `git config --global` writes
 `~/.gitconfig`). athome never overwrites or deletes those. chezmoi writes only
 files athome owns; `athome files sync` (run by `athome init`, `athome update` and
-a plain `chezmoi apply`) adds athome's settings to yours in one of three ways:
+a plain `chezmoi apply`) adds athome's settings to yours in one of three ways (the tools' configs below wait for `athome update` or `athome files sync` when a plain `chezmoi apply` is the first thing to run on an install, since athome cannot ask chezmoi from inside it):
 
 - one include line under a `# athome` marker, at the top of your file (in `ssh`,
   above the first `Host` or `Match` line), which pulls in athome's own file;

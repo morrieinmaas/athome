@@ -360,23 +360,25 @@ func TestMigrateNvimIgnoresFilesChezmoiNeverWrote(t *testing.T) {
 	}
 }
 
-// With no chezmoi source yet nothing was written, so there is nothing to
-// migrate; any other chezmoi failure still fails the call.
-func TestFilesMigrateInputWithoutASource(t *testing.T) {
+// chezmoi having applied nothing means nothing to migrate, and `chezmoi status`
+// is not asked; an empty source-path, or a failing chezmoi, fails the call.
+func TestFilesMigrateInputOfAFreshChezmoi(t *testing.T) {
 	fx := newFixture(t)
-	missing := filepath.Join(fx.Home, "no-such-source")
-	fx.Fake.On("chezmoi", "source-path").Return(run.Result{Stdout: missing + "\n"})
+	src := filepath.Join(fx.Home, "no-such-source")
+	fx.Fake.On("chezmoi", "source-path").Return(run.Result{Stdout: src + "\n"})
+	fx.Fake.On("chezmoi", "state", "dump", "--format=json", "--source="+src).Return(run.Result{Stdout: "{}"})
 	in, err := steps.FilesMigrateInput(context.Background(), fx.Fake, fx.Home)
 	if err != nil || len(in.LastRender) != 0 {
 		t.Errorf("FilesMigrateInput = %v, %v; want an empty input", in, err)
 	}
-	if fx.called("chezmoi", "state") || fx.called("chezmoi", "status") {
-		t.Errorf("chezmoi was asked about a source that is not there:\n%s", fx.dump())
+	if fx.called("chezmoi", "status") {
+		t.Errorf("chezmoi status was asked with nothing applied:\n%s", fx.dump())
 	}
-
-	bad := newFixture(t)
-	bad.Fake.On("chezmoi", "source-path").Return(run.Result{Code: 1, Stderr: "boom"})
-	if _, err := steps.FilesMigrateInput(context.Background(), bad.Fake, bad.Home); err == nil {
-		t.Error("a failing chezmoi source-path did not fail")
+	for name, res := range map[string]run.Result{"empty": {Stdout: "\n"}, "failing": {Code: 1, Stderr: "boom"}} {
+		bad := newFixture(t)
+		bad.Fake.On("chezmoi", "source-path").Return(res)
+		if _, err := steps.FilesMigrateInput(context.Background(), bad.Fake, bad.Home); err == nil {
+			t.Errorf("a %s chezmoi source-path did not fail", name)
+		}
 	}
 }

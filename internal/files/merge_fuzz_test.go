@@ -130,8 +130,9 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 	}
 	userIntact(m.data, m.keys)
 	recorded(m.data, m.keys, nil)
-	data, wrote := userEdit(m.data, m.record, read(m.data), mode%4, isJSON)
-	user, restructured = append(user, wrote...), mode%4 == 2
+	second0 := frag(second)
+	data, wrote := userEdit(m.data, m.record, read(m.data), second0[0].text, mode%8, isJSON)
+	user, restructured = append(user, wrote...), slices.Contains([]uint8{2, 6, 7}, mode%8)
 	if _, err := leavesOf(c, data); err != nil {
 		return // the edit made it a file the codec does not read
 	}
@@ -151,8 +152,10 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 // userEdit is what a user might do to the text of a merged file, and the lines
 // they wrote: mode 1 appends a comment to a line athome wrote, 2 deletes the
 // lines of a container athome made and writes an empty one, 3 writes a comment
-// line under the first value athome wrote.
-func userEdit(data []byte, rec record, leaves map[string]leaf, mode uint8, isJSON bool) ([]byte, []string) {
+// line under the first value athome wrote, 4 changes the value on the line of
+// the first value athome wrote, 5 deletes that line, 6 copies it under another
+// value, 7 writes a line the second fragment wants.
+func userEdit(data []byte, rec record, leaves map[string]leaf, wanted string, mode uint8, isJSON bool) ([]byte, []string) {
 	comment := "# u"
 	if isJSON {
 		comment = "// u"
@@ -192,6 +195,26 @@ func userEdit(data []byte, rec record, leaves map[string]leaf, mode uint8, isJSO
 			head := rec.lines[p][0]
 			return []byte(strings.Join(lines, "\n") + "\n" + head + "\n"), []string{head}
 		}
+	case 4:
+		if l, ok := first(); ok && l.raw != "" && strings.Contains(lines[l.line], l.raw) {
+			text, cr := eol(lines[l.line])
+			text = strings.Replace(text, l.raw, `"u"`, 1)
+			lines[l.line] = text + cr
+			return []byte(strings.Join(lines, "\n")), []string{text}
+		}
+	case 5:
+		if l, ok := first(); ok {
+			end := min(l.line+len(splitLines([]byte(l.text))), len(lines))
+			return []byte(strings.Join(slices.Delete(lines, l.line, end), "\n")), nil
+		}
+	case 6:
+		if l, ok := first(); ok {
+			copied := splitLines([]byte(l.text))
+			return []byte(strings.Join(slices.Insert(lines, len(lines)-1, copied...), "\n")), copied
+		}
+	case 7:
+		copied := splitLines([]byte(wanted))
+		return []byte(strings.Join(slices.Insert(lines, len(lines)-1, copied...), "\n")), copied
 	case 3:
 		if l, ok := first(); ok {
 			at := l.line + len(splitLines([]byte(l.text)))
@@ -205,7 +228,7 @@ func userEdit(data []byte, rec record, leaves map[string]leaf, mode uint8, isJSO
 
 func fuzzCodec(f *testing.F, c codec, first, second string, seeds []string) {
 	for _, s := range seeds {
-		for mode := uint8(0); mode < 4; mode++ {
+		for mode := uint8(0); mode < 8; mode++ {
 			f.Add([]byte(s), mode)
 		}
 	}

@@ -194,8 +194,13 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	if err != nil {
 		return nil, err
 	}
+	want, err := leavesOf(sp.c, frag)
+	if err != nil {
+		p.report(mergeFailure(sp.frag, err))
+		return nil, nil
+	}
 	t := p.st.Targets[sp.rel]
-	m, err := p.mergeFile(sp, frag, uf.data, &t)
+	m, err := p.mergeFile(sp, want, uf.data, t)
 	if err != nil {
 		p.report(mergeFailure(sp.rel, err))
 		return nil, nil
@@ -204,25 +209,21 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	for _, n := range m.notes {
 		p.report(n + " (" + sp.rel + ")")
 	}
-	p.st.Targets[sp.rel] = t
 	if bytes.Equal(m.data, uf.data) {
+		p.st.Targets[sp.rel] = t
 		return nil, nil
 	}
+	// The state of a file changes only once it is written: the edit carries it.
 	remove := len(m.data) == 0 && uf.existed && sp.c == wholeCodec
 	t.Created = t.Created || !uf.existed
 	backup := uf.existed && !t.Backed
 	t.Backed = t.Backed || backup
-	p.st.Targets[sp.rel] = t
 	return []edit{{rel: sp.rel, file: uf, data: string(m.data), backup: backup, remove: remove, target: t}}, nil
 }
 
-// mergeFile is the key merge of one file against its fragment; a file edited
-// before athome gave up writing it is adopted first.
-func (p *planner) mergeFile(sp mergeSpec, frag, data []byte, t *Target) (merged, error) {
-	want, err := leavesOf(sp.c, frag)
-	if err != nil {
-		return merged{}, err
-	}
+// mergeFile is the key merge of one file against what the fragment wants; a
+// file edited before athome gave up writing it is adopted first.
+func (p *planner) mergeFile(sp mergeSpec, want []leaf, data []byte, t Target) (merged, error) {
 	rec := record{keys: t.Keys, lines: t.Lines}
 	var notes []string
 	if t.Adopt {

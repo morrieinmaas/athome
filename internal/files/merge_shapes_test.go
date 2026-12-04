@@ -371,3 +371,62 @@ func TestINIRepeatedSectionIsUnparsable(t *testing.T) {
 	f.wantMerge(matter, matterFr, in, "[t]\nc = 3\n", "", in)
 	f.wantReport("could not parse: " + matter)
 }
+
+// The state of a target changes only when its file is written: a write that
+// fails leaves the next sync to add the key.
+func TestFailedWriteLeavesTheStateAlone(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "x = 1\n")
+	f.write(starshipFr, "a = 1\n")
+	f.write(ghCfg, "z: 1\n")
+	f.write(ghFr, "editor: nvim\n")
+	dir := f.path(".config/gh")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	err := files.Sync(context.Background(), f.env())
+	if err2 := os.Chmod(dir, 0o755); err2 != nil {
+		t.Fatal(err2)
+	}
+	if err == nil {
+		t.Skip("the directory is writable anyway (root)")
+	}
+	f.sync()
+	f.assertFile(ghCfg, "z: 1\neditor: nvim\n")
+	for _, r := range f.state().Reports {
+		if strings.HasPrefix(r, "removed by you") {
+			t.Errorf("report %q: the key was never written", r)
+		}
+	}
+}
+
+// A key reported kept is the user's from then on, even when they write it again
+// the way athome did.
+func TestAKeptKeyStaysTheUsersWhenRewritten(t *testing.T) {
+	t.Run("a table where a value is wanted", func(t *testing.T) {
+		f := newFx(t)
+		f.write(starship, "[t.x]\ny = 1\n")
+		f.write(starshipFr, "[t]\nx = 2\n")
+		f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":{"/t/x":1},"lines":{"/t/x":["x = 1"]}}}}`, starship))
+		f.sync()
+		f.write(starship, "[t]\nx = 1\n")
+		f.sync()
+		f.assertFile(starship, "[t]\nx = 1\n")
+	})
+	t.Run("flow text where a block list is wanted", func(t *testing.T) {
+		f := newFx(t)
+		f.write(ghCfg, "l: [b]\n")
+		f.write(ghFr, "l:\n  - c\n")
+		f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"keys":{"/l":["a"]},"lines":{"/l":["l:","  - a"]}}}}`, ghCfg))
+		f.sync()
+		f.write(ghCfg, "l:\n  - a\n")
+		f.sync()
+		f.assertFile(ghCfg, "l:\n  - a\n")
+	})
+}
+
+func TestAFragmentThatDoesNotParseIsNamed(t *testing.T) {
+	f := newFx(t)
+	f.wantMerge(starship, starshipFr, "x = 1\n", "a = = 1\n", "", "x = 1\n")
+	f.wantReport("could not parse: " + starshipFr)
+}

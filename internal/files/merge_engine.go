@@ -138,8 +138,10 @@ func (m *merged) apply(c codec, v view, keys map[string]any, w leaf) error {
 		if !reflect.DeepEqual(have, w.val) {
 			m.notes = append(m.notes, noteKept+w.ptr)
 		}
+		m.forget(w.ptr)
 	case !there && clash(v, w.ptr):
 		m.notes = append(m.notes, noteKept+w.ptr)
+		m.forget(w.ptr)
 	case !there && !recorded:
 		err = m.insert(c, w)
 	case !there:

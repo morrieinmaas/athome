@@ -45,6 +45,7 @@ func sum(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 // file is moved to backup before apply could overwrite it.
 func Migrate(env Env, in MigrateInput) error {
 	return withState(env.Home, env.now(), env.LockWait, sourceMigrate, nil, func(s *session) error {
+		s.st.Migrated = true
 		return (&migrator{session: s, in: in}).run()
 	})
 }
@@ -61,7 +62,7 @@ func MigratePending(env Env, in MigrateInput) (bool, error) {
 	if err := m.run(); err != nil {
 		return false, err
 	}
-	return m.did || !slices.Equal(s.reports, st.Sources[sourceMigrate]), nil
+	return !st.Migrated || m.did || !slices.Equal(s.reports, st.Sources[sourceMigrate]), nil
 }
 
 type migrator struct {

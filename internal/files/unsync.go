@@ -51,9 +51,9 @@ func Unsync(home string, backup func(path string) (string, error)) error {
 		}
 		frag, _ := os.ReadFile(s.abs(".config/athome/files/aws/config"))
 		err := s.unsyncFile(".aws/config", backup, func(l []string, t Target) []string { return stripAWS(l, parse(frag).lines, t.Added, t.Sections) })
-		seeded := s.st.Seeded
+		seeded, migrated := s.st.Seeded, s.st.Migrated
 		s.st, s.reports = emptyState(), failures
-		s.st.Seeded = seeded
+		s.st.Seeded, s.st.Migrated = seeded, migrated
 		maps.Copy(s.st.Targets, kept)
 		return err
 	})

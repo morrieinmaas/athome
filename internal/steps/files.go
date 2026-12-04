@@ -41,7 +41,8 @@ func reserveBackup(env *Env) error {
 
 func filesEnv(ctx context.Context, env *Env) files.Env {
 	o, _ := updateOpts(ctx)
-	return files.Env{Home: env.Home, Interactive: env.Ask != nil, Yes: o.Yes, Stdin: os.Stdin, Stdout: os.Stdout}
+	return files.Env{Home: env.Home, Interactive: env.Ask != nil, Yes: o.Yes, Stdin: os.Stdin, Stdout: os.Stdout,
+		MigrateInput: func(ctx context.Context) (files.MigrateInput, error) { return migrateInput(ctx, env) }}
 }
 
 // asking runs fn with the terminal released when the progress view holds it.
@@ -223,4 +224,18 @@ func initFilesMigrate() Step {
 		return apply(ctx, env)
 	}
 	return s
+}
+
+// FilesMigrateInput is the input of files-migrate for a caller with no run in
+// progress, the after-apply script's `athome files sync`: the source is the one
+// chezmoi has pinned.
+func FilesMigrateInput(ctx context.Context, r run.Runner, home string) (files.MigrateInput, error) {
+	res, err := r.Run(ctx, run.Cmd{Name: "chezmoi", Args: []string{"source-path"}})
+	if err != nil {
+		return files.MigrateInput{}, err
+	}
+	if res.Code != 0 {
+		return files.MigrateInput{}, fmt.Errorf("chezmoi source-path exited %d: %s", res.Code, strings.TrimSpace(res.Stderr))
+	}
+	return migrateInput(ctx, &Env{Run: r, Home: home, Source: strings.TrimSpace(res.Stdout)})
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/morrieinmaas/athome/internal/files"
+	"github.com/morrieinmaas/athome/internal/steps"
 )
 
 // exitLockTimeout is `athome files sync` when another run holds the lock.
@@ -36,6 +37,9 @@ func runFiles(args []string, stdout, stderr io.Writer) int {
 	err = files.Sync(context.Background(), files.Env{
 		Home: home, Interactive: isInteractive(*nonInter, stdinIsTTY()), Yes: *yes, ReaddIncludes: *readd,
 		Stdin: os.Stdin, Stdout: stdout,
+		MigrateInput: func(ctx context.Context) (files.MigrateInput, error) {
+			return steps.FilesMigrateInput(ctx, newRunner(), home)
+		},
 	})
 	switch {
 	case errors.Is(err, files.ErrLockTimeout):

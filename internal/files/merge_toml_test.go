@@ -1,6 +1,7 @@
 package files_test
 
 import (
+	"context"
 	"fmt"
 	"github.com/pelletier/go-toml/v2"
 	"os"
@@ -203,4 +204,33 @@ func TestEditedSeededFileKeepsTheRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.assertFile(starship, "[merge]\nsquash = false\n\n[aliases]\n")
+}
+
+// On a plain `chezmoi update` the after-apply script runs `athome files sync`
+// before any files-migrate: the sync migrates first, so main's untouched file is
+// replaced all the same, and the gated update after it has nothing to do.
+func TestSyncMigratesFirstOnAnInstallThatHasNot(t *testing.T) {
+	old, err := os.ReadFile("testdata/worktrunk-main.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipped, err := os.ReadFile("../../home/dot_config/athome/files/worktrunk/config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFx(t)
+	f.write(worktrunkRel, string(old))
+	f.write(worktrunkFrag, string(shipped))
+	in := files.MigrateInput{LastRender: map[string]string{worktrunkRel: sha(string(old))}}
+	f.sync(func(e *files.Env) {
+		e.MigrateInput = func(context.Context) (files.MigrateInput, error) { return in, nil }
+	})
+	f.assertFile(worktrunkRel, string(shipped))
+	validWorktrunk(t, f)
+	if pending, err := files.MigratePending(f.env(), in); err != nil || pending {
+		t.Errorf("MigratePending after the sync = %v, %v; want false", pending, err)
+	}
+	if pending, err := files.Pending(f.env()); err != nil || pending {
+		t.Errorf("Pending after the sync = %v, %v; want false", pending, err)
+	}
 }

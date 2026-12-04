@@ -76,9 +76,10 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 
 ### Migration seeding
 
-- `files-migrate` (A1) seeds `keys` for each merge target before the first A2 apply.
-- File hash equals the last render: every athome key is seeded with its current value.
-- Otherwise: only keys whose current value equals the new desired value are seeded.
+- `files-migrate` (A1) runs before `athome files sync` on every install: the state flag `migrated`, set by `files-migrate` and kept through a teardown, is false until it has run. `MigratePending` is true until then, and `athome files sync` itself runs `files-migrate` first when the flag is not set (the after-apply script runs it before any step list), so the order is always migrate, then sync (R17).
+- A target is seeded at most once per install (R17): the first time `files-migrate` considers it, or a sync plans it, it is marked `seeded`; only an unmarked target is seeded or adopted.
+- File byte-equal to chezmoi's last render: it is athome's whole (R16). It is recorded as created, with every value on the lines R14 allows and every other line, and the next sync replaces it with the fragment while it is still as seeded.
+- Otherwise: the file is the user's. The next sync adopts it key by key: a key written exactly as the fragment writes it (the same lines, on lines of its own) becomes athome's; any other key is the user's and is reported `kept your value` on every sync (the target's `kept` list).
 
 ## Acceptance criteria
 

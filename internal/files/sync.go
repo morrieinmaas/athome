@@ -26,6 +26,9 @@ type edit struct {
 // Sync brings every user file in line with the spec and records the result in
 // the state file; its reports replace the previous sync run's.
 func Sync(ctx context.Context, env Env) error {
+	if err := env.migrateFirst(ctx); err != nil {
+		return err
+	}
 	return withState(env.Home, env.now(), env.LockWait, sourceSync, nil, func(s *session) error {
 		edits, err := newPlanner(s, env, false).plan()
 		if err != nil {
@@ -57,6 +60,20 @@ func (s *session) apply(e edit) error {
 		}
 	}
 	return e.file.write(e.data)
+}
+
+// migrateFirst runs files-migrate when this install has not: whichever of the
+// step list or the after-apply script runs first, migrate comes before sync.
+func (e Env) migrateFirst(ctx context.Context) error {
+	st, err := LoadState(e.Home)
+	if err != nil || st.Migrated || e.MigrateInput == nil {
+		return err
+	}
+	in, err := e.MigrateInput(ctx)
+	if err != nil {
+		return err
+	}
+	return Migrate(e, in)
 }
 
 // Pending reports whether Sync would change a file or the state. Nothing is
@@ -204,29 +221,47 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	if !uf.existed { // a deleted file is a fresh start: its kept and removed-by-you notes go
 		t = Target{}
 	}
-	// A file athome wrote whole is replaced by the fragment while it is still as
-	// it was seeded; one edited since is merged with the seeded record, which
-	// hands every line the user edited to the user.
+	m, err := p.mergeTarget(sp, frag, want, uf, &t)
+	if err != nil {
+		p.report(mergeFailure(sp.rel, err))
+		return nil, nil
+	}
+	for _, n := range m.notes {
+		p.report(n + " (" + sp.rel + ")")
+	}
+	return p.mergeEdit(sp, uf, m, t), nil
+}
+
+// mergeTarget is the merge of one target, and updates its state t. A file athome
+// wrote whole is replaced by the fragment while it is still as it was seeded;
+// one edited since is merged with the seeded record, which hands every line the
+// user edited to the user.
+func (p *planner) mergeTarget(sp mergeSpec, frag []byte, want []leaf, uf userFile, t *Target) (merged, error) {
 	replace := t.Replace != "" && sum(uf.data) == t.Replace
 	t.Replace = ""
 	var m merged
 	var adopted []string
 	if replace {
 		m, t.Created = merged{data: frag, record: wholeRecord(frag, want)}, true
-	} else if m, adopted, err = p.mergeFile(sp, want, uf.data, t); err != nil {
-		p.report(mergeFailure(sp.rel, err))
-		return nil, nil
+	} else {
+		var err error
+		if m, adopted, err = p.mergeFile(sp, want, uf.data, *t); err != nil {
+			return merged{}, err
+		}
 	}
 	t.Kept = keptNotes(&m, union(t.Kept, adopted), want)
 	t.Keys, t.Lines, t.Adopt = m.keys, m.lines, false
-	for _, n := range m.notes {
-		p.report(n + " (" + sp.rel + ")")
-	}
+	return m, nil
+}
+
+// mergeEdit is the edit the merge asks for, carrying the target's new state: the
+// state of a file changes only once it is written. No edit when the file is as
+// it should be.
+func (p *planner) mergeEdit(sp mergeSpec, uf userFile, m merged, t Target) []edit {
 	if bytes.Equal(m.data, uf.data) {
 		p.st.Targets[sp.rel] = t
-		return nil, nil
+		return nil
 	}
-	// The state of a file changes only once it is written: the edit carries it.
 	remove := len(m.data) == 0 && uf.existed && sp.c == wholeCodec
 	t.Created = t.Created || !uf.existed
 	backup := uf.existed && !t.Backed
@@ -234,7 +269,7 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	if remove { // gone for good: nothing is left to remember
 		t = Target{}
 	}
-	return []edit{{rel: sp.rel, file: uf, data: string(m.data), backup: backup, remove: remove, target: t}}, nil
+	return []edit{{rel: sp.rel, file: uf, data: string(m.data), backup: backup, remove: remove, target: t}}
 }
 
 // keptNotes reports the keys adoption left the user's on every sync, and

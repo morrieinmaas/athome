@@ -5,6 +5,7 @@
 package files
 
 import (
+	"context"
 	"io"
 	"time"
 )
@@ -15,13 +16,14 @@ const BackupDirEnv = "ATHOME_BACKUP_DIR"
 // Env is one `athome files sync` run.
 type Env struct {
 	Home          string
-	Now           func() time.Time // nil means time.Now
-	Interactive   bool             // false: never prompt
-	Yes           bool             // answer prompts with their default; never overrides "declined"
-	ReaddIncludes bool             // --readd-includes
-	Stdin         io.Reader        // prompt answers
-	Stdout        io.Writer        // prompts
-	LockWait      time.Duration    // 0 means 10s
+	Now           func() time.Time                            // nil means time.Now
+	Interactive   bool                                        // false: never prompt
+	Yes           bool                                        // answer prompts with their default; never overrides "declined"
+	ReaddIncludes bool                                        // --readd-includes
+	Stdin         io.Reader                                   // prompt answers
+	Stdout        io.Writer                                   // prompts
+	LockWait      time.Duration                               // 0 means 10s
+	MigrateInput  func(context.Context) (MigrateInput, error) // what files-migrate needs; Sync runs it first on an install that has not migrated
 }
 
 func (e Env) now() func() time.Time {

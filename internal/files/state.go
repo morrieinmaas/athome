@@ -20,11 +20,12 @@ const (
 // prints: the migrate step's reports, then the sync step's. Each step replaces
 // only its own entries, kept by source in Sources.
 type State struct {
-	Version int                 `json:"version"`
-	Targets map[string]Target   `json:"targets"`
-	Reports []string            `json:"reports"`
-	Sources map[string][]string `json:"sources,omitempty"`
-	Seeded  []string            `json:"seeded,omitempty"` // merge targets files-migrate has seeded; a teardown keeps it, so a target is seeded once per install
+	Version  int                 `json:"version"`
+	Targets  map[string]Target   `json:"targets"`
+	Reports  []string            `json:"reports"`
+	Sources  map[string][]string `json:"sources,omitempty"`
+	Migrated bool                `json:"migrated,omitempty"` // files-migrate has run on this install; a teardown keeps it
+	Seeded   []string            `json:"seeded,omitempty"`   // merge targets files-migrate has seeded; a teardown keeps it, so a target is seeded once per install
 }
 
 // Target is the state of one user file, keyed by its path relative to $HOME.

@@ -7,6 +7,7 @@ import (
 	"github.com/morrieinmaas/athome/internal/atomicfile"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 const (
@@ -23,6 +24,7 @@ type State struct {
 	Targets map[string]Target   `json:"targets"`
 	Reports []string            `json:"reports"`
 	Sources map[string][]string `json:"sources,omitempty"`
+	Seeded  []string            `json:"seeded,omitempty"` // merge targets files-migrate has seeded; a teardown keeps it, so a target is seeded once per install
 }
 
 // Target is the state of one user file, keyed by its path relative to $HOME.
@@ -97,6 +99,7 @@ func (s *State) setReports(source string, reports []string) {
 // clone deep-copies the targets, so a dry run leaves the real state alone.
 func (s State) clone() State {
 	c := s
+	c.Seeded = slices.Clone(s.Seeded)
 	c.Targets = make(map[string]Target, len(s.Targets))
 	for k, t := range s.Targets {
 		in := make(map[string]string, len(t.IncludeIf))

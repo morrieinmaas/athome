@@ -404,3 +404,56 @@ func TestKeptClearsWhenFragmentDropsKey(t *testing.T) {
 	}
 	f.settled()
 }
+
+// A teardown empties athome's state but not chezmoi's record: migrating again
+// must not seed the file once more and claim a line the user typed since.
+func TestATargetIsSeededOnlyOncePerInstall(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "b = 9\nc = 1\n")
+	f.write(starshipFr, "b = 2\nc = 1\n")
+	in := files.MigrateInput{LastRender: map[string]string{starship: sha("b = 1\nc = 1\n")}}
+	undo := func() {
+		t.Helper()
+		if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.Migrate(f.env(), in); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	f.wantReport("kept your value: /b")
+	f.write(starship, "b = 2\nc = 1\n") // the user types the fragment's line
+	undo()
+	if err := files.Migrate(f.env(), in); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	undo()
+	if !f.exists(starship) || f.read(starship) != "b = 2\n" {
+		t.Errorf("starship.toml = %q, want the user's line b = 2 alone", f.read(starship))
+	}
+}
+
+// A deleted file is a fresh start: the next sync creates it from the fragment and
+// nothing about the old one is reported.
+func TestADeletedAdoptedFileIsAFreshStart(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "a = 1 # note\nb = 9\n")
+	f.write(starshipFr, "a = 1\nb = 2\nc = 3\n")
+	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"adopt":true}}}`, starship))
+	f.sync()
+	f.wantReport("kept your value: /a")
+	if err := os.Remove(f.path(starship)); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	f.assertFile(starship, "a = 1\nb = 2\nc = 3\n")
+	for _, r := range f.state().Reports {
+		t.Errorf("report %q after the file was recreated", r)
+	}
+	if !f.state().Targets[starship].Created {
+		t.Error("a file athome made again is not marked created")
+	}
+	f.settled()
+}

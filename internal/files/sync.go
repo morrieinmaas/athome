@@ -200,6 +200,9 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 		return nil, nil
 	}
 	t := p.st.Targets[sp.rel]
+	if !uf.existed { // a deleted file is a fresh start: its kept and removed-by-you notes go
+		t = Target{}
+	}
 	// A file athome wrote whole is replaced by the fragment while it is still as
 	// it was seeded; one edited since is merged with the seeded record, which
 	// hands every line the user edited to the user.

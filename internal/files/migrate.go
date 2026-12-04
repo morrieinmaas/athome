@@ -192,10 +192,11 @@ func (m *migrator) treeIsAthomes(root string) bool {
 
 // seedMerge hands each merge target to the key merge. A file that is still what
 // chezmoi last wrote is all athome's, so every key in it is recorded; an edited
-// one is adopted by the next sync, key by key. A target the state knows is done.
+// one is adopted by the next sync, key by key. A target the state knows, or that was
+// seeded once before (a teardown empties the state, not chezmoi's record), is done.
 func (m *migrator) seedMerge() error {
 	for _, sp := range mergeSpecs {
-		if _, known := m.st.Targets[sp.rel]; known {
+		if _, known := m.st.Targets[sp.rel]; known || slices.Contains(m.st.Seeded, sp.rel) {
 			continue
 		}
 		_, written := m.in.LastRender[sp.rel]
@@ -221,6 +222,7 @@ func (m *migrator) seedMerge() error {
 		}
 		m.did = true
 		m.st.Targets[sp.rel] = t
+		m.st.Seeded = append(m.st.Seeded, sp.rel)
 	}
 	return nil
 }

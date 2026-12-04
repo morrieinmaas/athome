@@ -251,10 +251,29 @@ STUB
   [ "$(sed -n 3p "$TMP/locale.gen")" = "#de ISO-8859-1" ]
 }
 
-# render_ssh_config <personal|work|remote> pins the hostname so the output is comparable.
+# render_ssh_config <personal|work|remote> [os] [ssh -V line|missing] pins the
+# hostname so the output is comparable. With an os, `.chezmoi.os` is pinned too;
+# with a version line, a stub ssh prints it, and "missing" leaves ssh off PATH.
 render_ssh_config() {
-  perl -pe 's/\.chezmoi\.hostname/"fixture"/g' "$ROOT/home/private_dot_ssh/private_athome/private_base.conf.tmpl" |
-    chezmoi --source "$ROOT/home" --config "$TMP/$1.toml" execute-template
+  local subst='s/\.chezmoi\.hostname/"fixture"/g' path="$PATH" chezmoi
+  chezmoi="$(command -v chezmoi)"
+  [ -z "${2:-}" ] || subst="$subst; s/\.chezmoi\.os/\"$2\"/g"
+  case "${3:-}" in
+  "") ;;
+  missing)
+    mkdir -p "$TMP/nossh"
+    ln -sf "$(command -v sh)" "$TMP/nossh/sh"
+    path="$TMP/nossh"
+    ;;
+  *)
+    mkdir -p "$TMP/sshstub"
+    printf '#!/bin/sh\necho "%s" >&2\n' "$3" >"$TMP/sshstub/ssh"
+    chmod +x "$TMP/sshstub/ssh"
+    path="$TMP/sshstub:$PATH"
+    ;;
+  esac
+  perl -pe "$subst" "$ROOT/home/private_dot_ssh/private_athome/private_base.conf.tmpl" |
+    PATH="$path" "$chezmoi" --source "$ROOT/home" --config "$TMP/$1.toml" execute-template
 }
 
 @test "ssh config: remote pins GitHub's host keys for every ssh on the box" {
@@ -269,10 +288,45 @@ render_ssh_config() {
 @test "ssh config: personal and work base.conf is the old file under a new header, one comment updated" {
   tail -n +3 "$ROOT/test/fixtures/ssh-config" >"$TMP/old-body"
   for t in personal work; do
-    render_ssh_config "$t" | tail -n +8 |
+    render_ssh_config "$t" linux "OpenSSH_10.3p1, OpenSSL 3.5.0" | tail -n +8 |
       perl -pe 's{see ~/.config/git/config includeIf}{see ~/.gitconfig includeIf}' >"$TMP/ssh-config.$t"
     cmp "$TMP/ssh-config.$t" "$TMP/old-body"
   done
+}
+
+PQ_KEX='KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com'
+
+@test "ssh config: macOS with OpenSSH 9.9+ adds only the kex block, after config.local and before the first Host" {
+  out="$(render_ssh_config personal darwin "OpenSSH_10.3p1, LibreSSL 3.3.6")"
+  line() { printf '%s\n' "$out" | grep -nm1 "$@" | cut -d: -f1; }
+  [ "$(printf '%s\n' "$out" | grep -cxF "$PQ_KEX")" -eq 1 ]
+  [ "$(line -x 'Include config.local')" -lt "$(line -xF "$PQ_KEX")" ]
+  [ "$(line -xF "$PQ_KEX")" -lt "$(line '^Host ')" ]
+  # Without its blank line, four comment lines and the kex line, it is the linux render.
+  stripped="$(printf '%s\n' "$out" | PQ_KEX="$PQ_KEX" perl -0pe 's/\n\n(#[^\n]*\n){4}\Q$ENV{PQ_KEX}\E//')"
+  [ "$stripped" = "$(render_ssh_config personal linux "OpenSSH_10.3p1, OpenSSL 3.5.0")" ]
+}
+
+@test "ssh config: no kex line on macOS with OpenSSH before 9.9, a missing ssh or unparsable output" {
+  linux="$(render_ssh_config personal linux "OpenSSH_10.3p1, OpenSSL 3.5.0")"
+  for v in "OpenSSH_9.8p1, LibreSSL 3.3.6" missing "garbage"; do
+    run render_ssh_config personal darwin "$v"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$linux" ]
+  done
+}
+
+# ssh -G resolves the rendered file alone: -F skips the system config, and the
+# Include lines are dropped because ssh resolves them through the real home.
+@test "ssh config: ssh -G puts mlkem first and keeps the classical fallbacks" {
+  render_ssh_config personal darwin | grep -v '^Include ' >"$TMP/base.conf"
+  grep -qxF "$PQ_KEX" "$TMP/base.conf" || skip "local ssh is older than 9.9"
+  run ssh -G -F "$TMP/base.conf" example.org
+  [ "$status" -eq 0 ]
+  kex="$(printf '%s\n' "$output" | grep '^kexalgorithms ')"
+  [[ "$kex" == "kexalgorithms mlkem768x25519-sha256,"* ]]
+  [[ "$kex" == *",ecdh-sha2-nistp256"* ]]
+  [[ "$kex" == *",curve25519-sha256"* ]]
 }
 
 # render_with_keys <personal|work|remote> <template under home/> renders it with

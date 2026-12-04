@@ -359,3 +359,24 @@ func TestMigrateNvimIgnoresFilesChezmoiNeverWrote(t *testing.T) {
 		t.Errorf("an extra file made the tree foreign: %v", err)
 	}
 }
+
+// With no chezmoi source yet nothing was written, so there is nothing to
+// migrate; any other chezmoi failure still fails the call.
+func TestFilesMigrateInputWithoutASource(t *testing.T) {
+	fx := newFixture(t)
+	missing := filepath.Join(fx.Home, "no-such-source")
+	fx.Fake.On("chezmoi", "source-path").Return(run.Result{Stdout: missing + "\n"})
+	in, err := steps.FilesMigrateInput(context.Background(), fx.Fake, fx.Home)
+	if err != nil || len(in.LastRender) != 0 {
+		t.Errorf("FilesMigrateInput = %v, %v; want an empty input", in, err)
+	}
+	if fx.called("chezmoi", "state") || fx.called("chezmoi", "status") {
+		t.Errorf("chezmoi was asked about a source that is not there:\n%s", fx.dump())
+	}
+
+	bad := newFixture(t)
+	bad.Fake.On("chezmoi", "source-path").Return(run.Result{Code: 1, Stderr: "boom"})
+	if _, err := steps.FilesMigrateInput(context.Background(), bad.Fake, bad.Home); err == nil {
+		t.Error("a failing chezmoi source-path did not fail")
+	}
+}

@@ -3,6 +3,7 @@ package steps
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -237,5 +238,9 @@ func FilesMigrateInput(ctx context.Context, r run.Runner, home string) (files.Mi
 	if res.Code != 0 {
 		return files.MigrateInput{}, fmt.Errorf("chezmoi source-path exited %d: %s", res.Code, strings.TrimSpace(res.Stderr))
 	}
-	return migrateInput(ctx, &Env{Run: r, Home: home, Source: strings.TrimSpace(res.Stdout)})
+	src := strings.TrimSpace(res.Stdout)
+	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) { // chezmoi has no source yet: nothing was written, nothing to migrate
+		return files.MigrateInput{LastRender: map[string]string{}}, nil
+	}
+	return migrateInput(ctx, &Env{Run: r, Home: home, Source: src})
 }

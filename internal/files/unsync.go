@@ -1,6 +1,8 @@
 package files
 
 import (
+	"bytes"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -25,24 +27,82 @@ func Unsync(home string, backup func(path string) (string, error)) error {
 			if err := s.unsyncFile(sp.rel, backup, strip); err != nil {
 				return err
 			}
+			if err := s.done(sp.rel); err != nil {
+				return err
+			}
 		}
 		if err := s.unsyncFile(".gitconfig", backup, func(l []string, _ Target) []string { return stripGit(l) }); err != nil {
 			return err
 		}
+		if err := s.done(".gitconfig"); err != nil {
+			return err
+		}
+		kept, failures := map[string]Target{}, []string(nil)
+		for _, sp := range mergeSpecs {
+			failure, err := s.unsyncMerge(sp, backup)
+			if err != nil {
+				return err
+			}
+			if failure != "" { // not undone: the file keeps its record
+				kept[sp.rel], failures = s.st.Targets[sp.rel], append(failures, failure)
+			} else if err := s.done(sp.rel); err != nil {
+				return err
+			}
+		}
 		frag, _ := os.ReadFile(s.abs(".config/athome/files/aws/config"))
 		err := s.unsyncFile(".aws/config", backup, func(l []string, t Target) []string { return stripAWS(l, parse(frag).lines, t.Added, t.Sections) })
-		s.st = emptyState()
-		s.reports = nil
+		seeded, migrated := s.st.Seeded, s.st.Migrated
+		s.st, s.reports = emptyState(), failures
+		s.st.Seeded, s.st.Migrated = seeded, migrated
+		maps.Copy(s.st.Targets, kept)
 		return err
 	})
 }
 
-func (s *session) unsyncFile(rel string, backup func(string) (string, error), strip func([]string, Target) []string) error {
-	uf, err := readUser(s.home, rel)
-	if err == errDangling || err == nil && !uf.existed {
-		return nil
+// done saves the state without a target whose file is undone, so a later
+// failure of the run leaves the others as they are.
+func (s *session) done(rel string) error {
+	delete(s.st.Targets, rel)
+	return saveState(s.home, s.st)
+}
+
+// existing reads a user file to undo; ok is false when there is none.
+func (s *session) existing(rel string) (uf userFile, ok bool, err error) {
+	uf, err = readUser(s.home, rel)
+	if err == errDangling {
+		return uf, false, nil
 	}
-	if err != nil {
+	return uf, err == nil && uf.existed, err
+}
+
+// unsyncMerge removes the keys athome wrote that still hold its value. A file
+// athome created, and a whole-file target, goes to backup once nothing is left.
+// A file that cannot be read or edited is left as it is, and the failure is returned.
+func (s *session) unsyncMerge(sp mergeSpec, backup func(string) (string, error)) (failure string, err error) {
+	uf, ok, err := s.existing(sp.rel)
+	if !ok || err != nil {
+		return "", err
+	}
+	t, known := s.st.Targets[sp.rel]
+	if !known || len(t.Keys) == 0 && len(t.Lines) == 0 && !t.Created {
+		return "", nil
+	}
+	m, err := mergeKeys(sp.c, uf.data, nil, record{keys: t.Keys, lines: t.Lines})
+	switch {
+	case err != nil:
+		return mergeFailure(sp.rel, err), nil
+	case (t.Created || sp.c == wholeCodec) && m.onlyAthomes():
+		_, err = backup(s.abs(sp.rel))
+		return "", err
+	case bytes.Equal(m.data, uf.data):
+		return "", nil
+	}
+	return "", uf.write(string(m.data))
+}
+
+func (s *session) unsyncFile(rel string, backup func(string) (string, error), strip func([]string, Target) []string) error {
+	uf, ok, err := s.existing(rel)
+	if !ok || err != nil {
 		return err
 	}
 	t := s.st.Targets[rel]

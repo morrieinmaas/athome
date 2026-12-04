@@ -21,7 +21,14 @@ import (
 func updateFixture(t *testing.T, version string, tags string) (repo string, f *runtest.Fake) {
 	t.Helper()
 	home := sandbox(t)
-	_ = home
+	// files-migrate has run on this home, so the step has nothing to do.
+	state := filepath.Join(home, ".local", "state", "athome", "files", "state.json")
+	if err := os.MkdirAll(filepath.Dir(state), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte(`{"version":1,"targets":{},"reports":[],"migrated":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	repo = inRepo(t)
 	f = runtest.NewFake()
 	f.On("git", "-C", repo, "tag", "--list").Return(run.Result{Stdout: tags})

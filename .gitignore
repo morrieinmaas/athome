@@ -94,3 +94,6 @@ target/
 # This matters because athome is publishable and a stray `git add -A` would
 # otherwise sweep it in.
 .claude/settings.local.json
+
+# Go test binaries
+*.test

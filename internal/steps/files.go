@@ -41,7 +41,8 @@ func reserveBackup(env *Env) error {
 
 func filesEnv(ctx context.Context, env *Env) files.Env {
 	o, _ := updateOpts(ctx)
-	return files.Env{Home: env.Home, Interactive: env.Ask != nil, Yes: o.Yes, Stdin: os.Stdin, Stdout: os.Stdout}
+	return files.Env{Home: env.Home, Interactive: env.Ask != nil, Yes: o.Yes, Stdin: os.Stdin, Stdout: os.Stdout,
+		MigrateInput: func(ctx context.Context) (files.MigrateInput, error) { return migrateInput(ctx, env) }}
 }
 
 // asking runs fn with the terminal released when the progress view holds it.
@@ -102,10 +103,22 @@ func chezmoiOut(ctx context.Context, env *Env, args ...string) (string, error) {
 // migrateInput asks chezmoi what it last wrote and what differs now. A failing
 // chezmoi is an error: without its records nothing could be told from the user's.
 func migrateInput(ctx context.Context, env *Env) (files.MigrateInput, error) {
-	in := files.MigrateInput{LastRender: map[string]string{}, CreateOnce: createOnce(sourceDir(env))}
+	in := files.MigrateInput{CreateOnce: createOnce(sourceDir(env))}
+	var err error
+	if in.LastRender, err = lastRender(ctx, env); err != nil {
+		return in, err
+	}
+	in.Status, err = statusLines(ctx, env)
+	return in, err
+}
+
+// lastRender is what chezmoi last wrote, by path relative to the home, from its
+// state; empty when chezmoi has applied nothing.
+func lastRender(ctx context.Context, env *Env) (map[string]string, error) {
+	out := map[string]string{}
 	dump, err := chezmoiOut(ctx, env, "state", "dump", "--format=json")
 	if err != nil {
-		return in, err
+		return out, err
 	}
 	var state struct {
 		EntryState map[string]struct {
@@ -114,24 +127,30 @@ func migrateInput(ctx context.Context, env *Env) (files.MigrateInput, error) {
 	}
 	if strings.TrimSpace(dump) != "" {
 		if err := json.Unmarshal([]byte(dump), &state); err != nil {
-			return in, fmt.Errorf("chezmoi state dump: %w", err)
+			return out, fmt.Errorf("chezmoi state dump: %w", err)
 		}
 	}
 	for abs, e := range state.EntryState {
 		if rel, err := filepath.Rel(env.Home, abs); err == nil && e.Hash != "" {
-			in.LastRender[rel] = e.Hash
+			out[rel] = e.Hash
 		}
 	}
+	return out, nil
+}
+
+// statusLines is what differs between the source and the home, from `chezmoi status`.
+func statusLines(ctx context.Context, env *Env) ([]files.StatusLine, error) {
 	status, err := chezmoiOut(ctx, env, "status", "--exclude=scripts")
 	if err != nil {
-		return in, err
+		return nil, err
 	}
+	var lines []files.StatusLine
 	for _, l := range strings.Split(status, "\n") {
 		if len(l) > 3 {
-			in.Status = append(in.Status, files.StatusLine{XY: l[:2], Path: l[3:]})
+			lines = append(lines, files.StatusLine{XY: l[:2], Path: l[3:]})
 		}
 	}
-	return in, nil
+	return lines, nil
 }
 
 var sourceAttrs = []string{"create_", "modify_", "remove_", "private_", "readonly_", "empty_", "executable_", "exact_", "symlink_", "literal_"}
@@ -223,4 +242,23 @@ func initFilesMigrate() Step {
 		return apply(ctx, env)
 	}
 	return s
+}
+
+// FilesMigrateInput is the input of files-migrate's seeding for a caller with no
+// run in progress (`athome files sync` run by hand): the source is the one
+// chezmoi has pinned, and only what chezmoi last wrote is read (no status: the
+// seeding does not use it). It must not run inside a chezmoi script, which holds
+// chezmoi's lock. chezmoi having applied nothing (an empty state) means nothing
+// to migrate.
+func FilesMigrateInput(ctx context.Context, r run.Runner, home string) (files.MigrateInput, error) {
+	res, err := r.Run(ctx, run.Cmd{Name: "chezmoi", Args: []string{"source-path"}})
+	if err != nil {
+		return files.MigrateInput{}, err
+	}
+	src := strings.TrimSpace(res.Stdout)
+	if res.Code != 0 || src == "" {
+		return files.MigrateInput{}, fmt.Errorf("chezmoi source-path exited %d with %q: %s", res.Code, src, strings.TrimSpace(res.Stderr))
+	}
+	last, err := lastRender(ctx, &Env{Run: r, Home: home, Source: src})
+	return files.MigrateInput{LastRender: last}, err
 }

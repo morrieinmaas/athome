@@ -142,7 +142,7 @@ Some files in your home folder are yours, and tools append to them too (an
 installer adds its completion line to `~/.zshrc`, `git config --global` writes
 `~/.gitconfig`). athome never overwrites or deletes those. chezmoi writes only
 files athome owns; `athome files sync` (run by `athome init`, `athome update` and
-a plain `chezmoi apply`) adds athome's settings to yours in one of three ways:
+a plain `chezmoi apply`) adds athome's settings to yours in one of three ways (the tools' configs below wait for `athome update` or `athome files sync` when a plain `chezmoi apply` is the first thing to run on an install, since athome cannot ask chezmoi from inside it):
 
 - one include line under a `# athome` marker, at the top of your file (in `ssh`,
   above the first `Host` or `Match` line), which pulls in athome's own file;
@@ -209,12 +209,27 @@ note that mise's `config.toml` outranks its `conf.d`. An untouched
 `~/.config/nvim` is marked with `.athome`; a config of your own is left alone and
 reported (`nvim: your own config, athome's not installed`).
 
+The tools with no include mechanism (starship, gh, bat, bottom, btm, lazygit,
+lazydocker, zed, opencode, opensessions, fastfetch, matterhorn, superfile,
+worktrunk and `direnv.toml`) are your files too. athome keeps only the keys it
+wants in them, as a three-way merge per key, and edits by splicing bytes, so your
+comments, ordering and unknown keys stay as they are:
+
+- A key you never set is added; one at the value athome last wrote follows athome's
+  new value.
+- A key you changed is kept, and `athome status` lists `kept your value: <key>`. A value you changed before upgrading to this version stays yours and is listed on every sync until athome stops wanting the key, or takes it over once you delete it. If you delete the whole file, the next sync writes it again from athome's fragment, and those notes are gone.
+- A key you deleted stays deleted (`removed by you: <key>`).
+- A file that does not parse is left alone (`could not parse: <path>`).
+- The first edit of a file puts the original in the backup folder.
+
+Zed's `keymap.json` and the smug project files are replaced whole, only while they
+are still what athome last wrote; otherwise they are kept and reported. athome's
+wanted keys live in `~/.config/athome/files/<tool>/` (source:
+`home/dot_config/athome/files/`).
+
 Every other file under `home/` is athome's, whole. If you edit one live, the next
 apply replaces it, and a copy of your edit is first moved to the backup folder
-(`athome status` lists `backed up your edit: <path>`). The tools without an include
-mechanism (starship, gh, bat, bottom, lazygit, zed, opencode and a few more) are
-in this group, so keep their settings in the repo or capture them with `mise run
-save`.
+(`athome status` lists `backed up your edit: <path>`).
 
 ## Managing drift (don't lose live edits!)
 

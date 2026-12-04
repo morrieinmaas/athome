@@ -61,6 +61,18 @@ func TestChezmoiApplyEnv(t *testing.T) {
 	}
 }
 
+// migrated is a home on which files-migrate has run, so the step has nothing to do.
+func (fx *fixture) migrated() {
+	fx.T.Helper()
+	p := filepath.Join(fx.Home, ".local", "state", "athome", "files", "state.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		fx.T.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"version":1,"targets":{},"reports":[],"migrated":true}`), 0o644); err != nil {
+		fx.T.Fatal(err)
+	}
+}
+
 func chezmoiVerify(fx *fixture) []string {
 	return []string{"verify", "--source=" + filepath.Join(fx.Repo, "home"), "--exclude=scripts"}
 }
@@ -78,6 +90,7 @@ func appliedSet(rep steps.Report) map[string]bool {
 func TestChezmoiApplyCheck(t *testing.T) {
 	t.Run("verify passes: skipped, no init", func(t *testing.T) {
 		fx := newFixture(t)
+		fx.migrated()
 		fx.Fake.On("chezmoi", chezmoiVerify(fx)...).Return(run.Result{Code: 0})
 		rep := fx.MustExec(steps.Baseline())
 		if appliedSet(rep)["chezmoi-apply"] || fx.called("chezmoi", "init") {

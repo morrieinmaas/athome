@@ -1,6 +1,7 @@
 package status_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -60,5 +61,25 @@ func TestStatusNewestFolderIsByTimestampThenSuffix(t *testing.T) {
 	want := []string{"backed up your edit: .config/c"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("FilesLines = %q, want %q", got, want)
+	}
+}
+
+func TestStatusMerge(t *testing.T) {
+	home := t.TempDir()
+	reports := []string{
+		"kept your value: /add_newline (.config/starship.toml)",
+		"removed by you: /format (.config/starship.toml)",
+		"could not parse: .config/bat/config",
+	}
+	js, _ := json.Marshal(map[string]any{"version": 1, "targets": map[string]any{}, "reports": reports})
+	p := filepath.Join(home, ".local/state/athome/files/state.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, js, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := status.FilesLines(home); !reflect.DeepEqual(got, reports) {
+		t.Errorf("FilesLines = %q, want %q", got, reports)
 	}
 }

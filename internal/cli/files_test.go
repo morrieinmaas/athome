@@ -25,6 +25,7 @@ func put(t *testing.T, home, rel, content string) {
 // A lock held past the 10s wait makes the sync exit 75.
 func TestFilesSyncLockTimeout(t *testing.T) {
 	home := sandbox(t)
+	put(t, home, ".local/state/athome/files/state.json", `{"version": 1, "migrated": true, "targets": {}}`) // nothing to migrate: the sync goes straight to the lock
 	lock := filepath.Join(home, ".local", "state", "athome", "files", "lock")
 	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
 		t.Fatal(err)
@@ -64,7 +65,7 @@ func TestFilesSyncLockTimeout(t *testing.T) {
 // With a pipe on stdin the sync never prompts: a removed include is reported, not asked.
 func TestFilesSyncNoTTY(t *testing.T) {
 	home := sandbox(t)
-	put(t, home, ".local/state/athome/files/state.json", `{"version": 1, "targets": {".zshrc": {"include": "added"}}}`)
+	put(t, home, ".local/state/athome/files/state.json", `{"version": 1, "migrated": true, "targets": {".zshrc": {"include": "added"}}}`)
 	put(t, home, ".zshrc", "x\n")
 
 	r, w, err := os.Pipe()

@@ -45,7 +45,19 @@ func sum(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 // file is moved to backup before apply could overwrite it.
 func Migrate(env Env, in MigrateInput) error {
 	return withState(env.Home, env.now(), env.LockWait, sourceMigrate, nil, func(s *session) error {
+		s.st.Migrated = true
 		return (&migrator{session: s, in: in}).run()
+	})
+}
+
+// MigrateSeed is the seeding part of Migrate alone, for `athome files sync` on an
+// install that has not migrated. The rest of Migrate (the stubs, the drop-ins,
+// the safety net) belongs just before a chezmoi apply, and no apply follows a
+// manual sync, so it is left for the update's own files-migrate step.
+func MigrateSeed(env Env, in MigrateInput) error {
+	return withState(env.Home, env.now(), env.LockWait, sourceMigrate, nil, func(s *session) error {
+		s.st.Migrated = true
+		return (&migrator{session: s, in: in}).seedMerge()
 	})
 }
 
@@ -61,7 +73,7 @@ func MigratePending(env Env, in MigrateInput) (bool, error) {
 	if err := m.run(); err != nil {
 		return false, err
 	}
-	return m.did || !slices.Equal(s.reports, st.Sources[sourceMigrate]), nil
+	return !st.Migrated || m.did || !slices.Equal(s.reports, st.Sources[sourceMigrate]), nil
 }
 
 type migrator struct {
@@ -72,7 +84,7 @@ type migrator struct {
 }
 
 func (m *migrator) run() error {
-	steps := []func() error{m.stubs, m.dropIns, m.nvim, m.safetyNet}
+	steps := []func() error{m.stubs, m.dropIns, m.nvim, m.seedMerge, m.safetyNet}
 	for _, f := range steps {
 		if err := f(); err != nil {
 			return err
@@ -190,6 +202,43 @@ func (m *migrator) treeIsAthomes(root string) bool {
 	return err == nil && recorded > 0 && mine
 }
 
+// seedMerge hands each merge target to the key merge. A file that is still what
+// chezmoi last wrote is all athome's, so every key in it is recorded; an edited
+// one is adopted by the next sync, key by key. A target the state knows, or that was
+// seeded once before (a teardown empties the state, not chezmoi's record), is done.
+func (m *migrator) seedMerge() error {
+	for _, sp := range mergeSpecs {
+		first := m.st.markSeeded(sp.rel) // marked whatever happens below, so it is seeded only once (the step does not run for the mark alone: the sync marks it too)
+		if _, known := m.st.Targets[sp.rel]; known || !first {
+			continue
+		}
+		_, written := m.in.LastRender[sp.rel]
+		if _, err := os.Lstat(m.abs(sp.rel)); !written || err != nil {
+			continue
+		}
+		mine, err := m.untouched(sp.rel)
+		if err != nil {
+			return err
+		}
+		t := Target{Adopt: !mine}
+		if mine {
+			b, err := os.ReadFile(m.abs(sp.rel))
+			if err != nil {
+				return err
+			}
+			have, err := leavesOf(sp.c, b)
+			if err != nil {
+				continue // the sync reports a file that does not parse
+			}
+			rec := wholeRecord(b, have)
+			t.Keys, t.Lines, t.Created, t.Replace = rec.keys, rec.lines, true, sum(b)
+		}
+		m.did = true
+		m.st.Targets[sp.rel] = t
+	}
+	return nil
+}
+
 // safetyNet moves a user edit to an athome-owned file before apply overwrites
 // it: edited since athome's last write (MM), or different and never written by
 // chezmoi at all. A difference with a record is athome's own update.
@@ -214,4 +263,18 @@ func (m *migrator) safetyNet() error {
 func (m *migrator) marked() bool {
 	_, err := os.Lstat(m.abs(nvimMarker))
 	return err == nil
+}
+
+// otherLines is the lines of a file that no value sits on (comments, headers,
+// parent lines): with a file athome wrote whole, they are athome's too.
+func otherLines(file []byte, valueLines map[string][]string) []string {
+	left := splitLines(file)
+	for _, ls := range valueLines {
+		for _, l := range ls {
+			if i := slices.Index(left, l); i >= 0 {
+				left = slices.Delete(left, i, i+1)
+			}
+		}
+	}
+	return slices.DeleteFunc(left, blankLine)
 }

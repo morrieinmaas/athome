@@ -1,6 +1,9 @@
 package files
 
-import "strings"
+import (
+	"bytes"
+	"strings"
+)
 
 // doc is a file as lines. Each line keeps its own line ending (a trailing "\r"
 // on a CRLF line); cr is the first line's, which inserted lines use.
@@ -16,10 +19,18 @@ func parse(b []byte) doc {
 		return d
 	}
 	d.lines = strings.Split(strings.TrimSuffix(s, "\n"), "\n")
-	if strings.HasSuffix(d.lines[0], "\r") {
+	if lineBreak(b) == "\r\n" {
 		d.cr = "\r"
 	}
 	return d
+}
+
+// lineBreak is the file's line ending: "\r\n" when its first line has one.
+func lineBreak(data []byte) string {
+	if i := bytes.IndexByte(data, '\n'); i > 0 && data[i-1] == '\r' {
+		return "\r\n"
+	}
+	return "\n"
 }
 
 func render(lines []string) string {

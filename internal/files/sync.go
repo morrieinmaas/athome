@@ -201,9 +201,9 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	}
 	t := p.st.Targets[sp.rel]
 	// A file athome wrote whole is replaced by the fragment while it is still as
-	// it was seeded; one edited since is adopted key by key.
+	// it was seeded; one edited since is merged with the seeded record, which
+	// hands every line the user edited to the user.
 	replace := t.Replace != "" && sum(uf.data) == t.Replace
-	t.Adopt = t.Adopt || t.Replace != "" && !replace
 	t.Replace = ""
 	var m merged
 	if replace {

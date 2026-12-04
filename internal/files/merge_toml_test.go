@@ -184,3 +184,23 @@ func TestMultilineStringInACRLFFile(t *testing.T) {
 		}
 	})
 }
+
+// A seeded file edited before the sync is merged with the seeded record: the
+// keys the user did not touch follow the new fragment, the one they edited is
+// theirs, and teardown removes athome's lines only.
+func TestEditedSeededFileKeepsTheRecord(t *testing.T) {
+	const old = "[merge]\nsquash = true\nremove = true\n\n[aliases]\nsc = [\"a\"]\n"
+	f := newFx(t)
+	f.write(starship, old)
+	f.write(starshipFr, "[merge]\nsquash = true\nremove = false\n\n[aliases]\nsc = [\"b\"]\n")
+	if err := files.Migrate(f.env(), files.MigrateInput{LastRender: map[string]string{starship: sha(old)}}); err != nil {
+		t.Fatal(err)
+	}
+	f.write(starship, strings.Replace(old, "squash = true", "squash = false", 1)) // the user's edit
+	f.sync()
+	f.assertFile(starship, "[merge]\nsquash = false\nremove = false\n\n[aliases]\nsc = [\"b\"]\n")
+	if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
+		t.Fatal(err)
+	}
+	f.assertFile(starship, "[merge]\nsquash = false\n\n[aliases]\n")
+}

@@ -106,6 +106,14 @@ func TestSeededFileWithOneLineObjects(t *testing.T) {
 	f.write(".config/athome/files/fastfetch/config.jsonc", next)
 	f.sync()
 	f.assertFile(".config/fastfetch/config.jsonc", next) // untouched since athome wrote it: the fragment replaces it
+	if pending, err := files.Pending(f.env()); err != nil || pending {
+		t.Errorf("Pending after the upgrade sync = %v, %v; want false", pending, err)
+	}
+	before := f.read(".local/state/athome/files/state.json")
+	f.sync()
+	if after := f.read(".local/state/athome/files/state.json"); after != before {
+		t.Errorf("a second sync changed the state:\n%s\n%s", before, after)
+	}
 	again := strings.NewReplacer(`"big"`, `"huge"`, `"gentoo"`, `"nix"`, "schema2.json", "schema3.json").Replace(next)
 	f.write(".config/athome/files/fastfetch/config.jsonc", again)
 	f.sync()
@@ -113,8 +121,7 @@ func TestSeededFileWithOneLineObjects(t *testing.T) {
 	if !strings.Contains(got, "schema3.json") || strings.Contains(got, `"huge"`) || strings.Contains(got, `"nix"`) {
 		t.Errorf("the one-line keys must stay and the others merge:\n%s", got)
 	}
-	f.wantReport("kept your value: /logo/type")
-	f.wantReport("kept your value: /logo/source")
+
 	if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
 		t.Fatal(err)
 	}

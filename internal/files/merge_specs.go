@@ -54,11 +54,16 @@ func leafValues(ls []leaf) map[string]any {
 // wholeRecord is the record of a file athome wrote whole: every value, on the
 // lines R14 lets athome own, and every other line (comments, headers).
 func wholeRecord(file []byte, ls []leaf) record {
-	lines := leafLines(ls)
+	lines, keys := leafLines(ls), leafValues(ls)
+	for ptr := range keys {
+		if lines[ptr] == nil {
+			delete(keys, ptr) // a value with no line of its own is the user's (R14)
+		}
+	}
 	if other := otherLines(file, lines); len(other) > 0 {
 		lines[rootPtr] = other
 	}
-	return record{keys: leafValues(ls), lines: lines}
+	return record{keys: keys, lines: lines}
 }
 
 // leafLines is the lines each value is written on, by pointer. A line that more

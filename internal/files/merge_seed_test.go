@@ -194,11 +194,35 @@ func TestSyncInsideAChezmoiScriptLeavesMergeTargetsWaiting(t *testing.T) {
 	if calls != 0 {
 		t.Errorf("MigrateInput ran inside a chezmoi script")
 	}
-	f.wantReport("merge targets wait")
+	f.wantReport("tool configs")
 	if st := f.state(); len(st.Targets[starship].Keys) != 0 {
 		t.Errorf("a merge target was touched: %+v", st.Targets[starship])
 	}
 	t.Setenv("CHEZMOI", "")
 	f.sync(withInput)
 	f.assertFile(starship, "add_newline = true\n")
+}
+
+// `athome files sync` on an install that has not migrated seeds the merge
+// targets and nothing else of files-migrate: a chezmoi-owned file the user
+// edited is not moved to backup, since no apply follows.
+func TestSyncSeedsOnlyAndLeavesAnEditedOwnedFileAlone(t *testing.T) {
+	const owned = ".config/foo/owned.conf"
+	f := newFx(t)
+	f.write(owned, "edited by the user\n")
+	f.write(starship, "add_newline = false\n")
+	f.write(starshipFr, "add_newline = true\n")
+	in := files.MigrateInput{
+		LastRender: map[string]string{starship: sha("add_newline = false\n"), owned: sha("what chezmoi wrote\n")},
+		Status:     []files.StatusLine{{XY: "MM", Path: owned}},
+	}
+	f.sync(func(e *files.Env) {
+		e.MigrateInput = func(context.Context) (files.MigrateInput, error) { return in, nil }
+	})
+	f.assertFile(owned, "edited by the user\n")
+	f.assertFile(starship, "add_newline = true\n") // the merge targets are seeded and merged all the same
+	// The full migrate is still pending for the update that applies.
+	if pending, err := files.MigratePending(f.env(), in); err != nil || !pending {
+		t.Errorf("MigratePending = %v, %v; the safety net is still to run before an apply", pending, err)
+	}
 }

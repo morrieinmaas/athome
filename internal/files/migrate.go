@@ -50,6 +50,17 @@ func Migrate(env Env, in MigrateInput) error {
 	})
 }
 
+// MigrateSeed is the seeding part of Migrate alone, for `athome files sync` on an
+// install that has not migrated. The rest of Migrate (the stubs, the drop-ins,
+// the safety net) belongs just before a chezmoi apply, and no apply follows a
+// manual sync, so it is left for the update's own files-migrate step.
+func MigrateSeed(env Env, in MigrateInput) error {
+	return withState(env.Home, env.now(), env.LockWait, sourceMigrate, nil, func(s *session) error {
+		s.st.Migrated = true
+		return (&migrator{session: s, in: in}).seedMerge()
+	})
+}
+
 // MigratePending reports whether Migrate would move or write anything, or
 // report something new. Nothing is written.
 func MigratePending(env Env, in MigrateInput) (bool, error) {

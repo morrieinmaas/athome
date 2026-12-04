@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -66,7 +67,16 @@ func (s *session) apply(e edit) error {
 // lock then, so a script must not call chezmoi.
 const chezmoiEnv = "CHEZMOI"
 
-const reportMergeWaits = "merge targets wait for athome update or athome files sync (chezmoi is running this)"
+// mergeWaitLine tells what waits, in plain words, listing a few tools.
+func mergeWaitLine() string {
+	var tools []string
+	for _, sp := range mergeSpecs {
+		if tool := path.Base(path.Dir(sp.frag)); !slices.Contains(tools, tool) {
+			tools = append(tools, tool)
+		}
+	}
+	return fmt.Sprintf("tool configs (%s, and %d more) wait: run `athome files sync`", strings.Join(tools[:3], ", "), len(tools)-3)
+}
 
 // mergeWaits is true inside a chezmoi script on an install that has not
 // migrated: the migration needs chezmoi, which cannot be asked from there, so no
@@ -75,8 +85,9 @@ func (p *planner) mergeWaits() bool {
 	return !p.st.Migrated && os.Getenv(chezmoiEnv) == "1"
 }
 
-// migrateFirst runs files-migrate when this install has not: whichever of the
-// step list or the after-apply script runs first, migrate comes before sync. It
+// migrateFirst seeds the merge targets when this install has not migrated:
+// whichever of the step list or the after-apply script runs first, seeding comes
+// before sync. It
 // never runs inside a chezmoi script (see mergeWaits).
 func (e Env) migrateFirst(ctx context.Context) error {
 	st, err := LoadState(e.Home)
@@ -87,7 +98,7 @@ func (e Env) migrateFirst(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return Migrate(e, in)
+	return MigrateSeed(e, in)
 }
 
 // Pending reports whether Sync would change a file or the state. Nothing is
@@ -127,7 +138,10 @@ func (p *planner) plan() ([]edit, error) {
 		edits = append(edits, e...)
 	}
 	if p.mergeWaits() {
-		p.report(reportMergeWaits)
+		p.report(mergeWaitLine())
+		if !p.dry && p.env.Stdout != nil {
+			fmt.Fprintln(p.env.Stdout, mergeWaitLine()) // visible in the output of chezmoi apply
+		}
 	} else {
 		for _, sp := range mergeSpecs {
 			e, err := p.planMerge(sp)

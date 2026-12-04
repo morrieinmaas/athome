@@ -227,7 +227,7 @@ func (jsoncC) add(data []byte, l leaf) ([]byte, string, error) {
 	}
 	br := lineBreak(data)
 	parts, created := ptrParts(l.ptr), ""
-	if d.root == nil { // the object goes after the blank bytes, so prune can restore them
+	if d.root == nil { // the object goes after the blank bytes
 		d.body = append(d.body, "{"+br+"}"+br...)
 		root, err := hujson.Parse(d.body)
 		if err != nil {
@@ -283,24 +283,4 @@ func addMember(host *hujson.Value, body []byte, chain []string, raw, br string) 
 	}
 	o.Members = append(o.Members, m)
 	return nil
-}
-
-// prune removes a container that has been emptied.
-func (j jsoncC) prune(data []byte, ptr string) ([]byte, error) {
-	d, err := parseJSONC(data)
-	if err != nil {
-		return nil, err
-	}
-	if ptr == "" { // the object add made in a blank file
-		if o := d.root.Value.(*hujson.Object); len(o.Members) == 0 && o.AfterExtra.IsStandard() && d.root.BeforeExtra.IsStandard() && d.root.AfterExtra.IsStandard() {
-			return append(slices.Clone(d.bom), d.body[:d.root.StartOffset]...), nil
-		}
-		return data, nil
-	}
-	if o, i := d.member(ptr); o != nil {
-		if sub, ok := o.Members[i].Value.Value.(*hujson.Object); ok && len(sub.Members) == 0 && sub.AfterExtra.IsStandard() { // comments in it are the user's
-			return j.del(data, ptr)
-		}
-	}
-	return data, nil
 }

@@ -1,7 +1,6 @@
 package files
 
 import (
-	"bytes"
 	"errors"
 	"maps"
 	"reflect"
@@ -11,13 +10,15 @@ import (
 )
 
 // fuzzRoundTrip is the property every codec keeps, for any file, checked here
-// without the engine's own guard: merging a fixed fragment in either fails and
+// without the engine's own guard. A merge of a fixed fragment either fails and
 // leaves the file alone, or gives a file the codec still reads with every value
-// of the user's in place (same source text) and every recorded key in the file.
-// Then the user edits or deletes one recorded key (mode 1, 2), a second merge
-// brings a changed fragment (new values, list/scalar flips, dropped keys) and
-// must keep the user's edit; and undoing the merges keeps the user's values, and
-// without a user edit gives the original bytes back. It never panics.
+// of the user's unchanged (by the reference decoder) and every recorded key in
+// the file. Then the user edits the text (mode 1 appends a comment to a line
+// athome wrote, 2 deletes the lines of a container athome made and writes an
+// empty one, 3 writes a line next to athome's), a second merge brings a changed
+// fragment (new values, list/scalar flips, dropped keys), and teardown follows.
+// At every step every line a user wrote, the input's and the edit's, is still
+// there. It never panics.
 func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode uint8) {
 	frag := func(text string) []leaf {
 		ls, err := leavesOf(c, []byte(text))
@@ -42,9 +43,6 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 		}
 		return out
 	}
-	// userIntact: what the file held at the start is there, unless athome's,
-	// compared with the reference decoder (the source text for a format without
-	// one), never with the codec's own scanner.
 	refOf := func(data []byte) (any, bool) {
 		r, ok := c.(referenced)
 		if !ok {
@@ -60,31 +58,39 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 		return v, true
 	}
 	refBefore, hasRef := refOf(in)
-	_, json := c.(jsoncC)
+	_, isJSON := c.(jsoncC)
 	lineKey := func(l string) string {
-		if json {
+		if isJSON {
 			return strings.TrimRight(l, ", \t")
 		}
 		return l
 	}
-	// keptLines is the line rule: every line the file started with is still there.
+	var user []string // the lines a user wrote: the input's, then the edit's
+	for _, l := range splitLines(in) {
+		if !blankLine(l) {
+			user = append(user, l)
+		}
+	}
 	keptLines := func(data []byte) {
 		t.Helper()
 		have := map[string]int{}
 		for _, l := range splitLines(data) {
 			have[lineKey(l)]++
 		}
-		for _, l := range splitLines(in) {
-			if k := lineKey(l); !blankLine(l) {
-				if have[k]--; have[k] < 0 {
-					t.Fatalf("the user's line %q is gone\nin  %q\nout %q", l, in, data)
-				}
+		for _, l := range user {
+			if have[lineKey(l)]--; have[lineKey(l)] < 0 {
+				t.Fatalf("the user's line %q is gone\nin  %q\nout %q", l, in, data)
 			}
 		}
 	}
+	// userIntact: what the input held decodes the same, unless athome's.
+	restructured := false // the user's edit moved lines between values
 	userIntact := func(data []byte, ours ...map[string]any) {
 		t.Helper()
 		keptLines(data)
+		if restructured {
+			return
+		}
 		got := read(data)
 		refAfter, _ := refOf(data)
 	next:
@@ -124,55 +130,15 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 	}
 	userIntact(m.data, m.keys)
 	recorded(m.data, m.keys, nil)
-	data, edited := m.data, ""
-	var editedLeaf leaf
-	var editedRef any
-	if mode%3 != 0 && len(m.keys) > 0 {
-		ptr := slices.Sorted(maps.Keys(m.keys))[0]
-		if out, ok := userEdit(c, data, ptr, mode%3 == 2); ok {
-			data, edited, editedLeaf = out, ptr, read(out)[ptr]
-			if hasRef {
-				doc, _ := refOf(out)
-				editedRef, _ = refAt(doc, ptr)
-			}
-		}
-	}
-	// editKept: what the user edited stays as they left it: the value, the lines,
-	// and what the reference decoder reads; a deleted key stays deleted.
-	editKept := func(after []byte) {
-		t.Helper()
-		if edited == "" {
-			return
-		}
-		o, there := read(after)[edited]
-		if there != (mode%3 == 1) {
-			t.Fatalf("the user's edit of %s (mode %d) was undone\nin  %q\nout %q", edited, mode, in, after)
-		}
-		if !there {
-			return
-		}
-		have := map[string]int{}
-		for _, l := range splitLines(after) {
-			have[lineKey(l)]++
-		}
-		for _, l := range splitLines([]byte(editedLeaf.text)) {
-			if have[lineKey(l)]--; have[lineKey(l)] < 0 {
-				t.Fatalf("the user's edited line %q of %s is gone\nin  %q\nout %q", l, edited, in, after)
-			}
-		}
-		if doc, _ := refOf(after); hasRef {
-			if v, _ := refAt(doc, edited); !reflect.DeepEqual(v, editedRef) {
-				t.Fatalf("the user's edited value of %s changed to %v\nin  %q\nout %q", edited, v, in, after)
-			}
-		} else if o.raw != editedLeaf.raw {
-			t.Fatalf("the user's edited value of %s changed\nin  %q\nout %q", edited, in, after)
-		}
+	data, wrote := userEdit(m.data, m.record, read(m.data), mode%4, isJSON)
+	user, restructured = append(user, wrote...), mode%4 == 2
+	if _, err := leavesOf(c, data); err != nil {
+		return // the edit made it a file the codec does not read
 	}
 	last := merged{data: data, record: m.record}
 	if m2, err := mergeKeys(c, data, frag(second), m.record); err == nil {
 		userIntact(m2.data, m.keys, m2.keys)
 		recorded(m2.data, m2.keys, m.keys)
-		editKept(m2.data)
 		last = m2
 	}
 	back, err := mergeKeys(c, last.data, nil, last.record)
@@ -180,32 +146,66 @@ func fuzzRoundTrip(t *testing.T, c codec, first, second string, in []byte, mode 
 		t.Fatalf("undo failed: %v\nin  %q\nmid %q", err, in, last.data)
 	}
 	userIntact(back.data)
-	editKept(back.data)
-	if edited == "" && !bytes.Equal(back.data, in) {
-		t.Fatalf("undo gave %q\nin  %q\nmid %q", back.data, in, last.data)
-	}
 }
 
-// userEdit changes (or deletes) one recorded key the way a user would.
-func userEdit(c codec, data []byte, ptr string, remove bool) ([]byte, bool) {
-	if remove {
-		out, err := c.del(data, ptr)
-		return out, err == nil
+// userEdit is what a user might do to the text of a merged file, and the lines
+// they wrote: mode 1 appends a comment to a line athome wrote, 2 deletes the
+// lines of a container athome made and writes an empty one, 3 writes a comment
+// line under the first value athome wrote.
+func userEdit(data []byte, rec record, leaves map[string]leaf, mode uint8, isJSON bool) ([]byte, []string) {
+	comment := "# u"
+	if isJSON {
+		comment = "// u"
 	}
-	raw := "99"
-	if c == batCodec { // a flag's line, keeping its name; a repeatable flag's name is more than the flag
-		if len(ptrParts(ptr)) > 1 {
-			return nil, false
+	lines := strings.Split(string(data), "\n")
+	eol := func(l string) (string, string) {
+		if strings.HasSuffix(l, "\r") {
+			return strings.TrimSuffix(l, "\r"), "\r"
 		}
-		raw = ptrParts(ptr)[0] + "=99"
+		return l, ""
 	}
-	out, err := c.set(data, leaf{ptr: ptr, raw: raw})
-	return out, err == nil
+	first := func() (leaf, bool) {
+		for _, p := range slices.Sorted(maps.Keys(rec.keys)) {
+			if l, ok := leaves[p]; ok && l.line < len(lines) {
+				return l, true
+			}
+		}
+		return leaf{}, false
+	}
+	switch mode {
+	case 1:
+		if l, ok := first(); ok {
+			text, cr := eol(lines[l.line])
+			lines[l.line] = text + " " + comment + cr
+			return []byte(strings.Join(lines, "\n")), []string{text + " " + comment}
+		}
+	case 2:
+		for _, p := range slices.Sorted(maps.Keys(rec.lines)) {
+			if _, isKey := rec.keys[p]; isKey || len(rec.lines[p]) == 0 {
+				continue
+			}
+			for _, gone := range rec.lines[p] {
+				if i := slices.IndexFunc(lines, func(l string) bool { t, _ := eol(l); return t == gone }); i >= 0 {
+					lines = slices.Delete(lines, i, i+1)
+				}
+			}
+			head := rec.lines[p][0]
+			return []byte(strings.Join(lines, "\n") + "\n" + head + "\n"), []string{head}
+		}
+	case 3:
+		if l, ok := first(); ok {
+			at := l.line + len(splitLines([]byte(l.text)))
+			_, cr := eol(lines[l.line])
+			lines = slices.Insert(lines, at, comment+" line"+cr)
+			return []byte(strings.Join(lines, "\n")), []string{comment + " line"}
+		}
+	}
+	return data, nil
 }
 
 func fuzzCodec(f *testing.F, c codec, first, second string, seeds []string) {
 	for _, s := range seeds {
-		for mode := uint8(0); mode < 3; mode++ {
+		for mode := uint8(0); mode < 4; mode++ {
 			f.Add([]byte(s), mode)
 		}
 	}

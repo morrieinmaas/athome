@@ -200,7 +200,7 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 		p.report(mergeFailure(sp.rel, err))
 		return nil, nil
 	}
-	t.Keys, t.Sections, t.Lines, t.Adopt = m.keys, m.sections, m.lines, false
+	t.Keys, t.Lines, t.Adopt = m.keys, m.lines, false
 	for _, n := range m.notes {
 		p.report(n + " (" + sp.rel + ")")
 	}
@@ -223,7 +223,7 @@ func (p *planner) mergeFile(sp mergeSpec, frag, data []byte, t *Target) (merged,
 	if err != nil {
 		return merged{}, err
 	}
-	rec := record{keys: t.Keys, sections: t.Sections, lines: t.Lines}
+	rec := record{keys: t.Keys, lines: t.Lines}
 	var notes []string
 	if t.Adopt {
 		have, err := leavesOf(sp.c, data)

@@ -28,13 +28,12 @@ type leaf struct {
 // codec reads and splices one file format. leaves lists the values in document
 // order, and every edit returns the file's bytes with only the touched bytes
 // changed. add also names the outermost container it had to create ("" when
-// none), prune removes a container that has no members left.
+// none).
 type codec interface {
 	leaves(data []byte) ([]leaf, error)
 	set(data []byte, l leaf) ([]byte, error)
 	add(data []byte, l leaf) (out []byte, created string, err error)
 	del(data []byte, ptr string) ([]byte, error)
-	prune(data []byte, container string) ([]byte, error)
 }
 
 // Merge notes, as the reports print them.

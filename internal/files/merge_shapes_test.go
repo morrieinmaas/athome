@@ -173,7 +173,7 @@ func TestJSONCCommentBeforeMemberRoundTrip(t *testing.T) {
 }
 
 func TestBlankFileRoundTrip(t *testing.T) {
-	for _, in := range []string{"", "\n  \n"} {
+	for in, want := range map[string]string{"": "{\n}\n", "\n  \n": "\n  \n{\n}\n"} { // the object stays: athome removes no container
 		f := newFx(t)
 		f.write(zedSet, in)
 		f.write(zedSetFr, "{\"b\": 2}\n")
@@ -181,7 +181,7 @@ func TestBlankFileRoundTrip(t *testing.T) {
 		if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
 			t.Fatal(err)
 		}
-		f.assertFile(zedSet, in)
+		f.assertFile(zedSet, want)
 	}
 }
 
@@ -207,24 +207,17 @@ func TestTeardownSkipsTargetsWithoutRecords(t *testing.T) {
 	}
 }
 
-// A list/scalar flip is a delete and an add; when the add is refused the file
-// and the record stay as they were.
-func TestYAMLFlipRefusedLeavesTheFileAlone(t *testing.T) {
-	cases := []struct{ name, in, desired, keys string }{
-		{"map left empty", "git:\n  paging:\n    - x\n", "git:\n  paging: y\n", `{"/git/paging":["x"]}`},
-		{"last line is flow", "z: 1\nn:\n  y: [1]\n  l: x\n", "n:\n  l:\n    - a\n", `{"/n/l":"x"}`},
-		{"block scalar ends the file", "a: |\n  x\nb: 1", "b:\n  - q\n", `{"/b":1}`},
+// A list/scalar flip rewrites the entry where it is, whatever is around it.
+func TestYAMLFlipInPlace(t *testing.T) {
+	cases := []struct{ name, in, desired, keys, want string }{
+		{"only entry of its map", "git:\n  paging:\n    - x\n", "git:\n  paging: y\n", `{"/git/paging":["x"]}`, "git:\n  paging: y\n"},
+		{"flow text before it", "z: 1\nn:\n  y: [1]\n  l: x\n", "n:\n  l:\n    - a\n", `{"/n/l":"x"}`, "z: 1\nn:\n  y: [1]\n  l:\n    - a\n"},
+		{"block scalar ends the file", "a: |\n  x\nb: 1", "b:\n  - q\n", `{"/b":1}`, "a: |\n  x\nb:\n  - q"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFx(t)
-			f.wantMerge(ghCfg, ghFr, c.in, c.desired, c.keys, c.in)
-			f.wantReport("kept your value: ")
-			for _, v := range f.keys(ghCfg) {
-				if s, ok := v.(string); ok && s == "y" {
-					t.Error("a value that was never written is recorded")
-				}
-			}
+			f.wantMerge(ghCfg, ghFr, c.in, c.desired, c.keys, c.want)
 		})
 	}
 }
@@ -348,5 +341,33 @@ func TestLinesAreRecordedPerPointer(t *testing.T) {
 	if err := files.Unsync(f.home, func(p string) (string, error) { return p, nil }); err != nil {
 		t.Fatal(err)
 	}
-	f.assertFile(starship, "[s]\nx = 2\n")
+	f.assertFile(starship, "[s]\nx = 2\n\n[t]\n") // the user's line stays, and so does the table athome made
+}
+
+func TestAdoptsOnlyAKeyWrittenLikeTheFragment(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "a = 1 # my note\nb = 2\n")
+	f.write(starshipFr, "a = 1\nb = 2\n")
+	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"adopt":true}}}`, starship))
+	f.sync()
+	f.assertFile(starship, "a = 1 # my note\nb = 2\n")
+	f.wantReport("kept your value: /a")
+	if _, ok := f.keys(starship)["/a"]; ok {
+		t.Error("a key with the user's comment was adopted")
+	}
+	if _, ok := f.keys(starship)["/b"]; !ok {
+		t.Error("a key written like the fragment was not adopted")
+	}
+}
+
+func TestYAMLFlipKeepsItsPlace(t *testing.T) {
+	f := newFx(t)
+	f.wantMerge(ghCfg, ghFr, "n:\n  l: x\n  z: 1\n", "n:\n  l:\n    - a\n  z: 1\n", `{"/n/l":"x"}`, "n:\n  l:\n    - a\n  z: 1\n")
+}
+
+func TestINIRepeatedSectionIsUnparsable(t *testing.T) {
+	f := newFx(t)
+	const in = "[s]\na = 1\n[s]\nb = 2\n"
+	f.wantMerge(matter, matterFr, in, "[t]\nc = 3\n", "", in)
+	f.wantReport("could not parse: " + matter)
 }

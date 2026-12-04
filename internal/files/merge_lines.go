@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -158,17 +159,16 @@ func (m *merged) writeInsert(c codec, out []byte, ptr, created string) error {
 	return nil
 }
 
-// writePrune makes out the file for the removal of an emptied container, whose
-// lines are its own or those of the container athome made around it.
-func (m *merged) writePrune(out []byte, at string) error {
-	pointers := []string{at}
-	for _, sec := range m.sections {
-		if sec == rootPtr || at == sec || strings.HasPrefix(at, sec+"/") {
-			pointers = append(pointers, sec)
+// onlyAthomes is true when every line left in the file is a blank one or one
+// athome wrote (a container it made), so that nothing of the user's is in it.
+func (m *merged) onlyAthomes() bool {
+	pool := &merged{record: m.record.clone(), json: m.json}
+	for _, l := range splitLines(m.data) {
+		if !blankLine(l) && !pool.consume(slices.Collect(maps.Keys(pool.lines)), l) {
+			return false
 		}
 	}
-	_, err := m.guard(out, pointers, nil)
-	return err
+	return true
 }
 
 // leafAt is the value at ptr in the file as it is now.

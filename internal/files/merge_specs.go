@@ -3,6 +3,7 @@ package files
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -60,8 +61,9 @@ func leafLines(ls []leaf) map[string][]string {
 }
 
 // adopt is the seeding of a file that was edited before athome gave up writing
-// it: a key whose value is already athome's desired one becomes athome's, with
-// its lines as found; any other key the user holds is theirs and is reported.
+// it: a key written exactly as the fragment writes it (the same lines) becomes
+// athome's; any other key the user holds, a changed value or the same value with
+// a comment on its line, is theirs and is reported.
 func adopt(have, want []leaf) (keys map[string]any, lines map[string][]string, notes []string) {
 	cur := map[string]leaf{}
 	for _, l := range have {
@@ -69,7 +71,7 @@ func adopt(have, want []leaf) (keys map[string]any, lines map[string][]string, n
 	}
 	keys, lines = map[string]any{}, map[string][]string{}
 	for _, w := range want {
-		if l, there := cur[w.ptr]; there && reflect.DeepEqual(l.val, w.val) {
+		if l, there := cur[w.ptr]; there && reflect.DeepEqual(l.val, w.val) && slices.Equal(splitLines([]byte(l.text)), splitLines([]byte(w.text))) {
 			keys[w.ptr], lines[w.ptr] = w.val, splitLines([]byte(l.text))
 		} else if there {
 			notes = append(notes, noteKept+w.ptr)

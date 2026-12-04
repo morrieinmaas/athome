@@ -293,7 +293,7 @@ func TestTeardownUsesOneBackupFolder(t *testing.T) {
 func TestTeardownMerge(t *testing.T) {
 	r := newRig(t)
 	r.isolate(t)
-	r.put(t, ".config/athome/files/starship/starship.toml", "add_newline = false\n[character]\nsuccess_symbol = \">\"\n")
+	r.put(t, ".config/athome/files/starship/starship.toml", "add_newline = false\n")
 	r.put(t, ".config/starship.toml", "theme = \"x\"\n")
 	r.sync(t)
 	if got := r.get(t, ".config/starship.toml"); !strings.Contains(got, "add_newline = false") {

@@ -10,14 +10,13 @@ import (
 )
 
 // record is what the state keeps of one merge target: the value athome last
-// wrote for each key, the containers it created, and the exact lines it wrote
-// for each pointer (a container's header and braces under its own). A line that
-// athome did not write for the pointer being edited is the user's, even when
-// the same text is athome's elsewhere.
+// wrote for each key, and the exact lines it wrote for each pointer (the lines
+// of a container it made, a header or braces, under the container's own). A line
+// that athome did not write for the pointer being edited is the user's, even
+// when the same text is athome's elsewhere. athome never removes a container.
 type record struct {
-	keys     map[string]any
-	sections []string
-	lines    map[string][]string
+	keys  map[string]any
+	lines map[string][]string
 }
 
 func (r record) clone() record {
@@ -29,7 +28,7 @@ func (r record) clone() record {
 	if keys == nil {
 		keys = map[string]any{}
 	}
-	return record{keys: keys, sections: slices.Clone(r.sections), lines: lines}
+	return record{keys: keys, lines: lines}
 }
 
 // merged is the result of one key merge over a file.
@@ -85,9 +84,6 @@ func mergeKeys(c codec, data []byte, want []leaf, rec record) (m merged, err err
 	}
 	if len(m.keys) == 0 {
 		m.keys = nil
-	}
-	if len(m.sections) == 0 {
-		m.sections = nil
 	}
 	if len(m.lines) == 0 {
 		m.lines = nil
@@ -161,6 +157,7 @@ func (m *merged) apply(c codec, v view, keys map[string]any, w leaf) error {
 	}
 	if errors.Is(err, errClash) {
 		m.notes, err = append(m.notes, noteKept+w.ptr), nil
+		m.forget(w.ptr)
 	}
 	return err
 }
@@ -192,14 +189,10 @@ func (m *merged) insert(c codec, w leaf) error {
 		return err
 	}
 	m.keys[w.ptr], m.plan[w.ptr] = w.val, w.val
-	if created != "" && !slices.Contains(m.sections, created) {
-		m.sections = append(m.sections, created)
-	}
 	return nil
 }
 
-// drop removes a key athome wrote and, deepest first, the containers around it
-// that athome created and that this leaves empty.
+// drop removes a key athome wrote: its own lines, and no container.
 func (m *merged) drop(c codec, ptr string) error {
 	out, err := c.del(m.data, ptr)
 	if err != nil {
@@ -209,28 +202,6 @@ func (m *merged) drop(c codec, ptr string) error {
 		return err
 	}
 	m.gone[ptr] = true
-	for _, sec := range slices.Clone(m.sections) {
-		root := sec == rootPtr
-		for at := ptr; at != ""; {
-			if at = parentPtr(at); !root && !(at == sec || strings.HasPrefix(at, sec+"/")) {
-				break
-			}
-			pruned, err := c.prune(m.data, at)
-			if err != nil {
-				return err
-			}
-			if string(pruned) == string(m.data) {
-				continue
-			}
-			if err := m.writePrune(pruned, at); err != nil {
-				return err
-			}
-			m.gone[at] = true
-			if at == sec || root && at == "" {
-				m.sections = slices.DeleteFunc(m.sections, func(s string) bool { return s == sec })
-			}
-		}
-	}
 	return nil
 }
 

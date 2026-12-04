@@ -24,6 +24,7 @@ type yent struct {
 	leaf
 	vs, ve, ls, le int
 	list           bool // a block list
+	indent         int  // of the key
 	block          bool // a block scalar
 	itemIndent     int
 }
@@ -120,7 +121,7 @@ func (d *ydoc) mapping(m *yaml.Node, ptr string) {
 			d.fail(err)
 			continue
 		}
-		e := yent{leaf: leaf{ptr: p}, ls: d.lines[k.Line-1], list: v.Kind == yaml.SequenceNode}
+		e := yent{leaf: leaf{ptr: p}, indent: ind, ls: d.lines[k.Line-1], list: v.Kind == yaml.SequenceNode}
 		switch {
 		case emptyNull(v):
 			e.vs = d.colon(k)
@@ -330,7 +331,7 @@ func yamlEntry(key string, l leaf, indent int, br string) (string, error) {
 	return pad + " " + l.raw + br, nil
 }
 
-func (y yamlC) set(data []byte, l leaf) ([]byte, error) {
+func (yamlC) set(data []byte, l leaf) ([]byte, error) {
 	d, err := parseYAML(data)
 	if err != nil {
 		return nil, err
@@ -339,13 +340,13 @@ func (y yamlC) set(data []byte, l leaf) ([]byte, error) {
 	switch {
 	case e == nil:
 		return nil, errors.New("no such key: " + l.ptr)
-	case e.list != blockList(l.raw):
-		out, err := y.del(data, l.ptr)
-		if err != nil {
-			return nil, err
+	case e.list != blockList(l.raw): // a flip rewrites the entry where it is
+		br := lineBreak(data)
+		entry, err := yamlEntry(ptrParts(l.ptr)[len(ptrParts(l.ptr))-1], l, e.indent, br)
+		if e.le == len(data) && !endsLine(data) {
+			entry = strings.TrimSuffix(entry, br)
 		}
-		out, _, err = y.add(out, l)
-		return out, err
+		return splice(data, e.ls, e.le, entry), err
 	case e.list:
 		return splice(data, e.vs, e.ve, reindent(l.raw, e.itemIndent, lineBreak(data))), nil
 	case strings.Contains(l.raw, "\n"):
@@ -399,15 +400,4 @@ func (yamlC) add(data []byte, l leaf) ([]byte, string, error) {
 	entry, err := yamlEntry(parts[len(parts)-1], l, indent, br)
 	sb.WriteString(entry)
 	return splice(data, cur.end, cur.end, tailText(data, cur.end, sb.String(), br)), created, err
-}
-
-func (yamlC) prune(data []byte, ptr string) ([]byte, error) {
-	d, err := parseYAML(data)
-	if err != nil {
-		return nil, err
-	}
-	if e := d.find(ptr); e != nil && !e.list && e.val == nil && e.vs == e.ve {
-		return cut(data, e.ls, e.le), nil
-	}
-	return data, nil
 }

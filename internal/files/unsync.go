@@ -67,14 +67,14 @@ func (s *session) unsyncMerge(sp mergeSpec, backup func(string) (string, error))
 		return "", err
 	}
 	t := s.st.Targets[sp.rel]
-	if len(t.Keys) == 0 && len(t.Sections) == 0 && len(t.Lines) == 0 {
+	if len(t.Keys) == 0 && len(t.Lines) == 0 {
 		return "", nil
 	}
-	m, err := mergeKeys(sp.c, uf.data, nil, record{keys: t.Keys, sections: t.Sections, lines: t.Lines})
+	m, err := mergeKeys(sp.c, uf.data, nil, record{keys: t.Keys, lines: t.Lines})
 	switch {
 	case err != nil:
 		return mergeFailure(sp.rel, err), nil
-	case blankLine(string(m.data)) && (t.Created || sp.c == wholeCodec):
+	case (t.Created || sp.c == wholeCodec) && m.onlyAthomes():
 		_, err = backup(s.abs(sp.rel))
 		return "", err
 	case bytes.Equal(m.data, uf.data):

@@ -196,28 +196,10 @@ func (s sectioned) add(data []byte, l leaf) ([]byte, string, error) {
 		at, created = len(data), ptrOf(table)
 		line = s.header(table) + br + line
 		if len(data) > 0 {
-			line = br + line // the blank line prune takes away again
+			line = br + line // the blank line
 		}
 	}
 	return splice(data, at, at, tailText(data, at, line, br)), created, nil
-}
-
-// prune removes the table at ptr when nothing but blank lines is in it, with
-// the blank line before its header.
-func (s sectioned) prune(data []byte, ptr string) ([]byte, error) {
-	d, err := s.scan(data)
-	if err != nil {
-		return nil, err
-	}
-	t := d.tables[ptr]
-	if t == nil || len(bytes.TrimSpace(data[t.he:t.end])) > 0 {
-		return data, nil
-	}
-	start := t.hs
-	if prev := bytes.LastIndexByte(data[:max(start-1, 0)], '\n') + 1; start > 0 && len(bytes.TrimSpace(data[prev:start])) == 0 {
-		start = prev
-	}
-	return cut(data, start, t.he), nil
 }
 
 // TOML.
@@ -361,7 +343,11 @@ func scanINI(data []byte) (*secDoc, error) {
 		trimmed := strings.TrimSpace(line)
 		sep := strings.IndexAny(line, "=:")
 		if m := awsHeader.FindStringSubmatch(line); m != nil {
-			b.table("/"+esc(strings.TrimSpace(m[1])), ls, le)
+			ptr := "/" + esc(strings.TrimSpace(m[1]))
+			if b.doc.tables[ptr] != nil {
+				return nil, errors.New("ini: repeated section " + ptr)
+			}
+			b.table(ptr, ls, le)
 		} else if trimmed != "" && trimmed[0] != '#' && trimmed[0] != ';' {
 			if line[0] == ' ' || line[0] == '\t' || sep <= 0 {
 				return nil, errors.New("ini: not a key line (continuation lines are not supported)")

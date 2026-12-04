@@ -86,8 +86,6 @@ func (batC) add(data []byte, l leaf) ([]byte, string, error) {
 	return splice(data, len(data), len(data), tailText(data, len(data), l.raw+br, br)), "", nil
 }
 
-func (batC) prune(data []byte, _ string) ([]byte, error) { return data, nil }
-
 // wholeC treats the file as one value, keyed "": it is replaced only while it
 // is what athome last wrote.
 type wholeC struct{}
@@ -106,5 +104,3 @@ func (wholeC) set(_ []byte, l leaf) ([]byte, error) { return []byte(l.raw), nil 
 func (wholeC) add(_ []byte, l leaf) ([]byte, string, error) { return []byte(l.raw), "", nil }
 
 func (wholeC) del([]byte, string) ([]byte, error) { return nil, nil }
-
-func (wholeC) prune(data []byte, _ string) ([]byte, error) { return data, nil }

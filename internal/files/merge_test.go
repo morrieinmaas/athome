@@ -485,3 +485,19 @@ func TestATargetMissingAtTheFirstMigrateIsNeverSeededLater(t *testing.T) {
 	undo()
 	f.assertFile(starship, "b = 2\n")
 }
+
+// The migrate step runs when it would seed a file, and not again after.
+func TestMigrateIsPendingUntilItSeeds(t *testing.T) {
+	f := newFx(t)
+	f.write(starship, "add_newline = true\n")
+	in := files.MigrateInput{LastRender: map[string]string{starship: sha("add_newline = false\n")}}
+	if pending, err := files.MigratePending(f.env(), in); err != nil || !pending {
+		t.Errorf("MigratePending before = %v, %v; want true", pending, err)
+	}
+	if err := files.Migrate(f.env(), in); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := files.MigratePending(f.env(), in); err != nil || pending {
+		t.Errorf("MigratePending after = %v, %v; want false", pending, err)
+	}
+}

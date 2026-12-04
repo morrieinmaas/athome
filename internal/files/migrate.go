@@ -221,6 +221,7 @@ func (m *migrator) seedMerge() error {
 			rec := wholeRecord(b, have)
 			t.Keys, t.Lines, t.Created, t.Replace = rec.keys, rec.lines, true, sum(b)
 		}
+		m.did = true
 		m.st.Targets[sp.rel] = t
 	}
 	return nil

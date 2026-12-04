@@ -164,6 +164,26 @@ func hasBareCR(data []byte) bool {
 	return false
 }
 
+// fragmentLeaves reads what a fragment wants. A TOML fragment may not use arrays
+// of tables, which a merge does not carry: it would lose them without a word.
+func fragmentLeaves(c codec, data []byte) ([]leaf, error) {
+	ls, err := leavesOf(c, data)
+	if err != nil {
+		return nil, err
+	}
+	if s, ok := c.(sectioned); ok {
+		if d, err := s.scan(data); err == nil && len(d.arrays) > 0 {
+			return nil, &parseError{errors.New("a fragment cannot use [[array]] tables")}
+		}
+	}
+	return ls, nil
+}
+
+// withBreak gives a multi-line value the file's line ending.
+func withBreak(raw, br string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "\n", br)
+}
+
 // leavesOf reads a file's values through its codec. A pointer that appears
 // twice (a repeated key) makes the file unparsable, as edits could not tell
 // which one they hit.

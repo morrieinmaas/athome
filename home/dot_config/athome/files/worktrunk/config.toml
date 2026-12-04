@@ -26,8 +26,10 @@ remove = true    # delete the worktree after a successful merge
 # `wt sc <branch>` fetches, then bases the branch on origin/HEAD. HEAD rather than a hardcoded
 # `main` so this stays correct in repos whose default branch is something else.
 # Plain `wt switch --create` is untouched and still bases on the local branch.
-[[aliases.sc]]
-fetch = "git fetch origin --quiet --prune"
-
-[[aliases.sc]]
-create = "wt switch --create {{ args }} --base origin/HEAD"
+# The two steps are an inline array, not [[aliases.sc]] tables: the same data to wt, and a
+# value the key merge can carry.
+[aliases]
+sc = [
+  { fetch = "git fetch origin --quiet --prune" },
+  { create = "wt switch --create {{ args }} --base origin/HEAD" },
+]

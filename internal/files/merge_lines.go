@@ -52,14 +52,6 @@ func lineKeyFor(c codec) func(string) string {
 	return func(l string) string { return l }
 }
 
-// lineKey is a line as the guard compares it.
-func (m *merged) lineKey(l string) string {
-	if m.json {
-		return jsonLineKey(l)
-	}
-	return l
-}
-
 // owns is true when every line of the text is one athome wrote for ptr.
 func (m *merged) owns(ptr, text string) bool {
 	for _, l := range splitLines([]byte(text)) {
@@ -72,7 +64,7 @@ func (m *merged) owns(ptr, text string) bool {
 
 // indexOf is where the line is among the lines athome wrote for ptr, or -1.
 func (m *merged) indexOf(ptr, line string) int {
-	return slices.IndexFunc(m.lines[ptr], func(o string) bool { return m.lineKey(o) == m.lineKey(line) })
+	return slices.IndexFunc(m.lines[ptr], func(o string) bool { return m.key(o) == m.key(line) })
 }
 
 // ownsNow is owns for the lines the value is on in the file as it is now, which
@@ -106,13 +98,13 @@ func (m *merged) guard(out []byte, pointers []string, span *[2]int) (added []str
 	commaOnly := map[string]int{} // added lines by their comma-less key
 	if m.json {
 		for _, i := range ins {
-			commaOnly[m.lineKey(b[i])]++
+			commaOnly[m.key(b[i])]++
 		}
 	}
 	moved := map[string]int{}
 	for _, r := range del {
 		line := a[r]
-		switch k := m.lineKey(line); {
+		switch k := m.key(line); {
 		case blankLine(line):
 		case (span == nil || r >= span[0] && r < span[1]) && m.consume(pointers, line):
 		case m.json && commaOnly[k] > 0:
@@ -123,7 +115,7 @@ func (m *merged) guard(out []byte, pointers []string, span *[2]int) (added []str
 		}
 	}
 	for _, i := range ins {
-		if k := m.lineKey(b[i]); blankLine(b[i]) {
+		if k := m.key(b[i]); blankLine(b[i]) {
 		} else if moved[k] > 0 {
 			moved[k]--
 		} else {
@@ -187,7 +179,7 @@ func (m *merged) writeInsert(c codec, out []byte, ptr, created string) error {
 // onlyAthomes is true when every line left in the file is a blank one or one
 // athome wrote (a container it made), so that nothing of the user's is in it.
 func (m *merged) onlyAthomes() bool {
-	pool := &merged{record: m.record.clone(), json: m.json}
+	pool := &merged{record: m.record.clone(), key: m.key}
 	for _, l := range splitLines(m.data) {
 		if !blankLine(l) && !pool.consume(slices.Collect(maps.Keys(pool.lines)), l) {
 			return false

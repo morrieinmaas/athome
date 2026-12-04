@@ -194,7 +194,7 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	if err != nil {
 		return nil, err
 	}
-	want, err := leavesOf(sp.c, frag)
+	want, err := fragmentLeaves(sp.c, frag)
 	if err != nil {
 		p.report(mergeFailure(sp.frag, err))
 		return nil, nil

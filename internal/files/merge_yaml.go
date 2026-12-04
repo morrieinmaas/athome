@@ -354,6 +354,12 @@ func (yamlC) set(data []byte, l leaf) ([]byte, error) {
 		return splice(data, e.vs, e.ve, reindent(l.raw, e.itemIndent, lineBreak(data))), nil
 	case strings.Contains(l.raw, "\n"):
 		return nil, errors.New("yaml: cannot write a multi-line value: " + l.ptr)
+	case l.raw == "": // back to a key with no value: the colon stays, the space goes
+		at := e.vs
+		for at > 0 && data[at-1] == ' ' {
+			at--
+		}
+		return splice(data, at, e.ve, ""), nil
 	case e.vs == e.ve:
 		return splice(data, e.vs, e.ve, " "+l.raw), nil
 	}

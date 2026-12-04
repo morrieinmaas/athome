@@ -128,7 +128,7 @@ func (s sectioned) set(data []byte, l leaf) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return splice(data, old.vs, old.ve, l.raw), nil
+	return splice(data, old.vs, old.ve, withBreak(l.raw, lineBreak(data))), nil
 }
 
 func (s sectioned) del(data []byte, ptr string) ([]byte, error) {
@@ -170,7 +170,7 @@ func (s sectioned) add(data []byte, l leaf) ([]byte, string, error) {
 		return nil, "", errClash
 	}
 	br := lineBreak(data)
-	line := s.key(name) + " = " + l.raw + br
+	line := s.key(name) + " = " + withBreak(l.raw, br) + br
 	at := -1
 	switch t := d.tables[ptrOf(table)]; {
 	case len(table) == 0:

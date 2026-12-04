@@ -2,7 +2,9 @@ package files
 
 import (
 	"bytes"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -10,30 +12,74 @@ import (
 	"testing"
 )
 
-// Every fragment the repo ships merges into an empty file and gives its own
-// values back, and a second merge changes nothing.
+// shippedFragment is a fragment as chezmoi renders it, or false when it is a
+// template and chezmoi is not installed.
+func shippedFragment(t *testing.T, sp mergeSpec) ([]byte, bool) {
+	t.Helper()
+	src := filepath.Join("..", "..", "home", "dot_config", "athome", "files", filepath.Base(filepath.Dir(sp.frag)), filepath.Base(sp.frag))
+	if b, err := os.ReadFile(src); err == nil {
+		return b, true
+	}
+	tmpl, err := os.ReadFile(src + ".tmpl")
+	if err != nil {
+		t.Fatalf("no fragment for %s: %v", sp.rel, err)
+	}
+	if _, err := exec.LookPath("chezmoi"); err != nil {
+		return nil, false
+	}
+	cfg := filepath.Join(t.TempDir(), "chezmoi.toml")
+	data := "[data]\n  machineType = \"personal\"\n  matterhorn_host = \"h\"\n  matterhorn_user = \"u\"\n  contextColors = {}\n"
+	if err := os.WriteFile(cfg, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("chezmoi", "--source", filepath.Join("..", "..", "home"), "--config", cfg, "execute-template")
+	cmd.Stdin = bytes.NewReader(tmpl)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("chezmoi cannot render %s: %v", src, err)
+	}
+	return out, true
+}
+
+// sameValues is true when two files hold the same values by the independent
+// decoder of their format; a format with none is compared by the codec's values.
+func sameValues(t *testing.T, c codec, a, b []byte) bool {
+	t.Helper()
+	if r, ok := c.(referenced); ok {
+		da, errA := r.reference(a)
+		db, errB := r.reference(b)
+		if !errors.Is(errA, errNoReference) {
+			if errA != nil || errB != nil {
+				t.Fatalf("the reference decoder fails: %v %v", errA, errB)
+			}
+			return reflect.DeepEqual(da, db)
+		}
+	}
+	la, _ := c.leaves(a)
+	lb, _ := c.leaves(b)
+	return reflect.DeepEqual(leafValues(la), leafValues(lb))
+}
+
+// Every fragment the repo ships, templates rendered, merges into an empty file
+// and gives its own values back as the independent decoder reads them, and a
+// second merge changes nothing.
 func TestShippedFragmentsMerge(t *testing.T) {
 	for _, sp := range mergeSpecs {
-		src := filepath.Join("..", "..", "home", "dot_config", "athome", "files", filepath.Base(filepath.Dir(sp.frag)), filepath.Base(sp.frag))
-		frag, err := os.ReadFile(src)
-		if err != nil {
-			continue // a template: rendered by chezmoi, covered by the e2e run
-		}
 		t.Run(sp.rel, func(t *testing.T) {
-			want, err := sp.c.leaves(frag)
+			frag, ok := shippedFragment(t, sp)
+			if !ok {
+				t.Skip("a template, and chezmoi is not installed")
+			}
+			want, err := fragmentLeaves(sp.c, frag)
 			if err != nil {
-				t.Fatalf("fragment does not parse: %v", err)
+				t.Fatalf("fragment is refused: %v", err)
 			}
 			m, err := mergeKeys(sp.c, nil, want, record{})
 			if err != nil {
 				t.Fatalf("merge into an empty file: %v", err)
 			}
-			got, err := sp.c.leaves(m.data)
-			if err != nil {
-				t.Fatalf("merged file does not parse: %v\n%s", err, m.data)
-			}
-			if !reflect.DeepEqual(leafValues(got), leafValues(want)) {
-				t.Errorf("merged values differ\n%s", m.data)
+			if !sameValues(t, sp.c, frag, m.data) {
+				t.Errorf("merged values differ from the fragment's\n%s", m.data)
 			}
 			again, err := mergeKeys(sp.c, m.data, want, m.record)
 			if err != nil || string(again.data) != string(m.data) || len(again.notes) > 0 {

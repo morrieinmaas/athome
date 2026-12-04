@@ -36,9 +36,10 @@ type merged struct {
 	record
 	data  []byte
 	notes []string
-	plan  map[string]any  // pointers this run adds or sets, with the value planned
-	gone  map[string]bool // pointers this run deletes, containers it empties included
-	json  bool            // a trailing comma is not a change of a line
+	plan  map[string]any      // pointers this run adds or sets, with the value planned
+	gone  map[string]bool     // pointers this run deletes, containers it empties included
+	json  bool                // a trailing comma is not a change of a line
+	key   func(string) string // how a line is compared
 }
 
 // mergeKeys applies the merge rule per key path (spec, "Merge rule per key
@@ -58,7 +59,7 @@ func mergeKeys(c codec, data []byte, want []leaf, rec record) (m merged, err err
 		return merged{}, err
 	}
 	_, isJSON := c.(jsoncC)
-	m = merged{data: data, plan: map[string]any{}, gone: map[string]bool{}, json: isJSON, record: rec.clone()}
+	m = merged{data: data, plan: map[string]any{}, gone: map[string]bool{}, json: isJSON, key: lineKeyFor(c), record: rec.clone()}
 	wanted := map[string]bool{}
 	for _, w := range want {
 		if w.fixed {

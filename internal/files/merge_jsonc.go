@@ -160,7 +160,7 @@ func (jsoncC) set(data []byte, l leaf) ([]byte, error) {
 	if d.sharesBraces(host, o.Members[i]) {
 		return nil, errClash
 	}
-	if o.Members[i].Value.Value, err = jsonRaw(l.raw); err != nil {
+	if o.Members[i].Value.Value, err = jsonRaw(withBreak(l.raw, lineBreak(data))); err != nil {
 		return nil, err
 	}
 	return d.pack(), nil
@@ -291,7 +291,7 @@ func addMember(host *hujson.Value, body []byte, chain []string, raw, br string) 
 		ind, trailing = lead[strings.LastIndex(lead, "\n")+1:], last.Value.AfterExtra != nil
 		ind = ind[:len(ind)-len(strings.TrimLeft(ind, " \t"))]
 	}
-	val, err := jsonRaw(jsonNest(chain, raw, ind, br))
+	val, err := jsonRaw(jsonNest(chain, withBreak(raw, br), ind, br))
 	if err != nil {
 		return err
 	}

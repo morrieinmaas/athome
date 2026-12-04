@@ -350,3 +350,19 @@ func TestMultilineValueInACRLFFile(t *testing.T) {
 	g := newFx(t)
 	g.wantMerge(zedSet, zedSetFr, "{\r\n  \"a\": 1\r\n}\r\n", "{\"b\": [\n  1,\n  2\n]}\n", "", "{\r\n  \"a\": 1,\r\n  \"b\": [\r\n  1,\r\n  2\r\n]\r\n}\r\n")
 }
+
+// A whole-file target edited before the upgrade, in CRLF, is reported kept on
+// every sync and leaves nothing pending.
+func TestEditedCRLFWholeFileStaysReported(t *testing.T) {
+	f := newFx(t)
+	f.write(keymap, "[{\"x\":1}]\r\n")
+	f.write(keymapFr, "[{\"bindings\":{}}]\n")
+	if err := files.Migrate(f.env(), files.MigrateInput{LastRender: map[string]string{keymap: sha("[]\n")}}); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	f.assertFile(keymap, "[{\"x\":1}]\r\n")
+	f.wantReport("kept your value: ")
+	f.settled()
+	f.wantReport("kept your value: ")
+}

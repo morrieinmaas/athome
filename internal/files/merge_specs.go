@@ -100,7 +100,7 @@ func soleLines(sitting map[int]int, l leaf, n int) bool {
 // it: a key written exactly as the fragment writes it (the same lines, on lines
 // of its own) becomes athome's; any other key the user holds, a changed value or
 // the same value with a comment on its line, is theirs and is reported.
-func adopt(have, want []leaf, key func(string) string) (keys map[string]any, lines map[string][]string, notes []string) {
+func adopt(have, want []leaf, key func(string) string) (keys map[string]any, lines map[string][]string, kept []string) {
 	cur := map[string]leaf{}
 	for _, l := range have {
 		cur[l.ptr] = l
@@ -114,10 +114,10 @@ func adopt(have, want []leaf, key func(string) string) (keys map[string]any, lin
 		case reflect.DeepEqual(l.val, w.val) && slices.EqualFunc(splitLines([]byte(l.text)), splitLines([]byte(w.text)), func(a, b string) bool { return key(a) == key(b) }) && own[w.ptr] != nil:
 			keys[w.ptr], lines[w.ptr] = w.val, own[w.ptr]
 		default:
-			notes = append(notes, noteKept+w.ptr)
+			kept = append(kept, w.ptr)
 		}
 	}
-	return keys, lines, notes
+	return keys, lines, kept
 }
 
 // mergeFailure is the report of a file that could not be merged: unreadable

@@ -206,11 +206,22 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	replace := t.Replace != "" && sum(uf.data) == t.Replace
 	t.Replace = ""
 	var m merged
+	var adopted []string
 	if replace {
 		m, t.Created = merged{data: frag, record: wholeRecord(frag, want)}, true
-	} else if m, err = p.mergeFile(sp, want, uf.data, t); err != nil {
+	} else if m, adopted, err = p.mergeFile(sp, want, uf.data, t); err != nil {
 		p.report(mergeFailure(sp.rel, err))
 		return nil, nil
+	}
+	// A key adoption left the user's is reported on every sync, until the
+	// fragment no longer wants it.
+	t.Kept = slices.DeleteFunc(union(t.Kept, adopted), func(ptr string) bool {
+		return !slices.ContainsFunc(want, func(w leaf) bool { return w.ptr == ptr })
+	})
+	for _, ptr := range t.Kept {
+		if n := noteKept + ptr; !slices.Contains(m.notes, n) {
+			m.notes = append(m.notes, n)
+		}
 	}
 	t.Keys, t.Lines, t.Adopt = m.keys, m.lines, false
 	for _, n := range m.notes {
@@ -230,19 +241,19 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 
 // mergeFile is the key merge of one file against what the fragment wants; a
 // file edited before athome gave up writing it is adopted first.
-func (p *planner) mergeFile(sp mergeSpec, want []leaf, data []byte, t Target) (merged, error) {
+// It also returns the keys adoption left the user's.
+func (p *planner) mergeFile(sp mergeSpec, want []leaf, data []byte, t Target) (merged, []string, error) {
 	rec := record{keys: t.Keys, lines: t.Lines}
-	var notes []string
+	var kept []string
 	if t.Adopt {
 		have, err := leavesOf(sp.c, data)
 		if err != nil {
-			return merged{}, err
+			return merged{}, nil, err
 		}
-		rec.keys, rec.lines, notes = adopt(have, want, lineKeyFor(sp.c))
+		rec.keys, rec.lines, kept = adopt(have, want, lineKeyFor(sp.c))
 	}
 	m, err := mergeKeys(sp.c, data, want, rec)
-	m.notes = append(notes, m.notes...)
-	return m, err
+	return m, kept, err
 }
 
 func union(a, b []string) []string {

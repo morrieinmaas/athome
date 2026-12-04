@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -327,6 +328,21 @@ func TestSeedEdited(t *testing.T) {
 		t.Errorf("seeded keys = %v, want only /add_newline", keys)
 	}
 	f.wantReport("kept your value: /format")
+	f.settled()
+}
+
+// settled checks the last sync left nothing pending: a second sync gives the
+// same reports, so athome status keeps showing them.
+func (f *fx) settled() {
+	f.t.Helper()
+	if pending, err := files.Pending(f.env()); err != nil || pending {
+		f.t.Errorf("Pending after a sync = %v, %v; want false", pending, err)
+	}
+	before := slices.Clone(f.state().Reports)
+	f.sync()
+	if after := f.state().Reports; !slices.Equal(before, after) {
+		f.t.Errorf("a second sync changed the reports:\n%q\n%q", before, after)
+	}
 }
 
 func TestSeedTwiceChangesNothing(t *testing.T) {

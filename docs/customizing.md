@@ -217,7 +217,7 @@ comments, ordering and unknown keys stay as they are:
 
 - A key you never set is added; one at the value athome last wrote follows athome's
   new value.
-- A key you changed is kept, and `athome status` lists `kept your value: <key>`. A value you changed before upgrading to this version is not recorded, so it is listed on the first sync only.
+- A key you changed is kept, and `athome status` lists `kept your value: <key>`. A value you changed before upgrading to this version stays yours and is listed on every sync until athome stops wanting the key.
 - A key you deleted stays deleted (`removed by you: <key>`).
 - A file that does not parse is left alone (`could not parse: <path>`).
 - The first edit of a file puts the original in the backup folder.

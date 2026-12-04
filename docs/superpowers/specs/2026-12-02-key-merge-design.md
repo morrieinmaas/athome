@@ -23,7 +23,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 
 ### State
 
-- A1's `state.json` target entry gains, for a merge target: `keys`, a JSON Pointer into the parsed file mapped to athome's last-written value (`""` is the whole file); `lines`, the exact lines athome wrote by pointer (R11); `replace`, the sha256 of a file untouched since athome wrote it (R16); `adopt`, set by `files-migrate` for a file edited before the upgrade, so the next sync seeds `keys` from what matches the fragment; and `backedUp`, true once the original is in a backup folder.
+- A1's `state.json` target entry gains, for a merge target: `keys`, a JSON Pointer into the parsed file mapped to athome's last-written value (`""` is the whole file); `lines`, the exact lines athome wrote by pointer (R11); `replace`, the sha256 of a file untouched since athome wrote it (R16); `kept`, the keys adoption left the user's, reported until the fragment drops them; `adopt`, set by `files-migrate` for a file edited before the upgrade, so the next sync seeds `keys` from what matches the fragment; and `backedUp`, true once the original is in a backup folder.
 
 ### Merge rule per key path
 
@@ -33,7 +33,7 @@ Status: draft, 2026-12-02. Issue: to be linked. Starts after A1 (`2026-12-02-non
 - Different from its recorded value: kept; reported `kept your value: <pointer>`.
 - Recorded but deleted by the user: stays deleted; reported `removed by you: <pointer>`.
 - Recorded, still as athome wrote it (value and line), and no longer desired: its own lines are removed, and its record dropped. A container (a TOML/INI section header, a YAML parent map line, JSONC braces) is never removed (R12).
-- Present but never recorded: never touched. A value the user changed before the upgrade is not recorded either, so its `kept your value: <pointer>` appears on the first sync only.
+- Present but never recorded: never touched. A value the user changed before the upgrade is not recorded either and is reported `kept your value: <pointer>` on every sync, from the target's `kept` list, until the fragment drops the key.
 - A file in which one pointer appears twice, or an object or map holds a repeated key at any depth, is unparsable; the check is part of each codec's parse.
 - Type clash: where the user has a container and athome wants a value (or the reverse), the key is reported `kept your value: <pointer>` and nothing is touched; edits act only on a value at the exact pointer, never on a container.
 - A failed teardown of a file reports it and keeps that file's state entry.

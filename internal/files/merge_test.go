@@ -457,3 +457,31 @@ func TestADeletedAdoptedFileIsAFreshStart(t *testing.T) {
 	}
 	f.settled()
 }
+
+// A target athome has touched is never seeded afterwards, even when the first
+// migrate found no file: a line the user types later stays theirs.
+func TestATargetMissingAtTheFirstMigrateIsNeverSeededLater(t *testing.T) {
+	f := newFx(t)
+	f.write(starshipFr, "b = 2\nc = 1\n")
+	in := files.MigrateInput{LastRender: map[string]string{starship: sha("b = 1\nc = 1\n")}}
+	backup := files.NewLazyRun(f.home, fixedClock()).Backup
+	undo := func() {
+		t.Helper()
+		if err := files.Unsync(f.home, backup); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.Migrate(f.env(), in); err != nil { // no starship.toml yet
+		t.Fatal(err)
+	}
+	f.sync()
+	f.assertFile(starship, "b = 2\nc = 1\n")
+	undo()
+	f.write(starship, "b = 2\n") // the user's line
+	if err := files.Migrate(f.env(), in); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	undo()
+	f.assertFile(starship, "b = 2\n")
+}

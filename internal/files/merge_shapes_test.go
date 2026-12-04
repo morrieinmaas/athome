@@ -50,6 +50,7 @@ func TestWholeFileNoLongerWantedGoesToBackup(t *testing.T) {
 	if m, _ := filepath.Glob(f.path(".local/state/athome/backup/*/" + keymap)); len(m) != 1 {
 		t.Errorf("backups = %v, want one", m)
 	}
+	f.settled()
 }
 
 func TestContainerWhereAValueIsWanted(t *testing.T) {

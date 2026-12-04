@@ -196,7 +196,9 @@ func (m *migrator) treeIsAthomes(root string) bool {
 // seeded once before (a teardown empties the state, not chezmoi's record), is done.
 func (m *migrator) seedMerge() error {
 	for _, sp := range mergeSpecs {
-		if _, known := m.st.Targets[sp.rel]; known || slices.Contains(m.st.Seeded, sp.rel) {
+		first := m.st.markSeeded(sp.rel) // marked whatever happens below, so it is seeded only once
+		m.did = m.did || first
+		if _, known := m.st.Targets[sp.rel]; known || !first {
 			continue
 		}
 		_, written := m.in.LastRender[sp.rel]
@@ -220,9 +222,7 @@ func (m *migrator) seedMerge() error {
 			rec := wholeRecord(b, have)
 			t.Keys, t.Lines, t.Created, t.Replace = rec.keys, rec.lines, true, sum(b)
 		}
-		m.did = true
 		m.st.Targets[sp.rel] = t
-		m.st.Seeded = append(m.st.Seeded, sp.rel)
 	}
 	return nil
 }

@@ -199,6 +199,7 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 		p.report(mergeFailure(sp.frag, err))
 		return nil, nil
 	}
+	p.st.markSeeded(sp.rel)
 	t := p.st.Targets[sp.rel]
 	if !uf.existed { // a deleted file is a fresh start: its kept and removed-by-you notes go
 		t = Target{}
@@ -230,6 +231,9 @@ func (p *planner) planMerge(sp mergeSpec) ([]edit, error) {
 	t.Created = t.Created || !uf.existed
 	backup := uf.existed && !t.Backed
 	t.Backed = t.Backed || backup
+	if remove { // gone for good: nothing is left to remember
+		t = Target{}
+	}
 	return []edit{{rel: sp.rel, file: uf, data: string(m.data), backup: backup, remove: remove, target: t}}, nil
 }
 

@@ -84,6 +84,16 @@ func saveState(home string, st State) error {
 	return atomicfile.Write(statePath(home), append(b, '\n'), 0o644, 0o755)
 }
 
+// markSeeded records that athome has dealt with a merge target; it is true the
+// first time. Only a target not yet marked may be seeded or adopted.
+func (s *State) markSeeded(rel string) bool {
+	if slices.Contains(s.Seeded, rel) {
+		return false
+	}
+	s.Seeded = append(s.Seeded, rel)
+	return true
+}
+
 // setReports replaces the reports one step wrote and rebuilds the flat list.
 func (s *State) setReports(source string, reports []string) {
 	if s.Sources == nil {

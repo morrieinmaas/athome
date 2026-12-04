@@ -5,12 +5,15 @@
 
 bats_require_minimum_version 1.5.0
 
+load helpers/isolate
+
 setup() {
   unset TMUX GROFE ATHOME_CI SKIP_GIT_HOOKS
   ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   command -v git >/dev/null || skip "git not installed"
   TMP="$BATS_TEST_TMPDIR"
-  export HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/.config" MARKER="$TMP/marker" LEAKS_LOG="$TMP/gitleaks.log"
+  isolate_user_config "$TMP/home"
+  export MARKER="$TMP/marker" LEAKS_LOG="$TMP/gitleaks.log"
   HOOKS="$HOME/.config/git/hooks"
   mkdir -p "$HOOKS" "$TMP/bin"
   cp "$ROOT/home/dot_config/git/hooks/executable_pre-commit" "$HOOKS/pre-commit"

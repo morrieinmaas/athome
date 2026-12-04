@@ -5,6 +5,8 @@
 
 bats_require_minimum_version 1.5.0
 
+load helpers/isolate
+
 # Build the real athome once, as a release (so offline means only offline), if
 # go is there. HOME stays temp: the module cache is the real one, read only
 # (GOPROXY=off, GOTOOLCHAIN=local: nothing is downloaded), and the build cache is
@@ -25,8 +27,8 @@ setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   HOOK="$ROOT/home/dot_zsh/drift-notice.zsh"
   ZSH_BIN="$(command -v zsh)"
-  export HOME="$BATS_TEST_TMPDIR/home" XDG_CACHE_HOME="$BATS_TEST_TMPDIR/cache"
-  mkdir -p "$HOME"
+  isolate_user_config "$BATS_TEST_TMPDIR/home"
+  export XDG_CACHE_HOME="$BATS_TEST_TMPDIR/cache"
   CACHE="$XDG_CACHE_HOME/athome/drift"
   STUBS="$BATS_TEST_TMPDIR/stubs"
   CALLS="$BATS_TEST_TMPDIR/calls"

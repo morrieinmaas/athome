@@ -14,6 +14,7 @@ import (
 	"github.com/morrieinmaas/athome/internal/run"
 	"github.com/morrieinmaas/athome/internal/run/runtest"
 	"github.com/morrieinmaas/athome/internal/secrets"
+	"github.com/morrieinmaas/athome/internal/testenv"
 )
 
 // rekeyRig runs git for real and fakes git-crypt, gh and rbw. A fake
@@ -40,8 +41,7 @@ const rekeyDate = "20261117"
 func newRekeyRig(t *testing.T) *rekeyRig {
 	t.Helper()
 	t.Setenv("TMPDIR", t.TempDir())
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	testenv.IsolateGit(t)
 	root := t.TempDir()
 	g := &rekeyRig{t: t, fake: runtest.NewFake(), stored: map[string]string{}, vaultKey: "OLDKEY"}
 	g.home = filepath.Join(root, "home dir")

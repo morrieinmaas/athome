@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/morrieinmaas/athome/internal/testenv"
 )
 
 const credential = "[credential \"https://github.com\"]\n\thelper = !gh auth git-credential\n"
@@ -75,6 +77,7 @@ func TestGitIdempotent(t *testing.T) {
 
 func TestGitIdentity(t *testing.T) {
 	git := need(t, "git")
+	testenv.IsolateGit(t)
 	f := newFx(t)
 	f.write(".gitconfig", "[user]\n\temail = pre@example.org\n")
 	f.write(".gitconfig-work", "[user]\n\temail = w@example.org\n")

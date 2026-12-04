@@ -361,7 +361,7 @@ func TestMigrateNvimIgnoresFilesChezmoiNeverWrote(t *testing.T) {
 }
 
 // chezmoi having applied nothing means nothing to migrate, and `chezmoi status`
-// is not asked; an empty source-path, or a failing chezmoi, fails the call.
+// is never asked for the seeding; an empty source-path, or a failing chezmoi, fails the call.
 func TestFilesMigrateInputOfAFreshChezmoi(t *testing.T) {
 	fx := newFixture(t)
 	src := filepath.Join(fx.Home, "no-such-source")
@@ -372,7 +372,7 @@ func TestFilesMigrateInputOfAFreshChezmoi(t *testing.T) {
 		t.Errorf("FilesMigrateInput = %v, %v; want an empty input", in, err)
 	}
 	if fx.called("chezmoi", "status") {
-		t.Errorf("chezmoi status was asked with nothing applied:\n%s", fx.dump())
+		t.Errorf("chezmoi status was asked; the seeding does not use it:\n%s", fx.dump())
 	}
 	for name, res := range map[string]run.Result{"empty": {Stdout: "\n"}, "failing": {Code: 1, Stderr: "boom"}} {
 		bad := newFixture(t)

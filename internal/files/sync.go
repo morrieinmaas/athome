@@ -27,11 +27,14 @@ type edit struct {
 // Sync brings every user file in line with the spec and records the result in
 // the state file; its reports replace the previous sync run's.
 func Sync(ctx context.Context, env Env) error {
-	if err := env.migrateFirst(ctx); err != nil {
+	unmigrated, err := env.migrateFirst(ctx)
+	if err != nil {
 		return err
 	}
 	return withState(env.Home, env.now(), env.LockWait, sourceSync, nil, func(s *session) error {
-		edits, err := newPlanner(s, env, false).plan()
+		p := newPlanner(s, env, false)
+		p.unmigrated = unmigrated
+		edits, err := p.plan()
 		if err != nil {
 			return err
 		}
@@ -67,6 +70,15 @@ func (s *session) apply(e edit) error {
 // lock then, so a script must not call chezmoi.
 const chezmoiEnv = "CHEZMOI"
 
+// waitLines says why the merge targets wait (the error that kept the migration
+// from running, if any) and what waits.
+func (p *planner) waitLines() []string {
+	if p.unmigrated != nil {
+		return []string{"could not migrate: " + firstLine(p.unmigrated.Error()), mergeWaitLine()}
+	}
+	return []string{mergeWaitLine()}
+}
+
 // mergeWaitLine tells what waits, in plain words, listing a few tools.
 func mergeWaitLine() string {
 	var tools []string
@@ -82,23 +94,24 @@ func mergeWaitLine() string {
 // migrated: the migration needs chezmoi, which cannot be asked from there, so no
 // merge target is planned, seeded or marked. The next run outside chezmoi is.
 func (p *planner) mergeWaits() bool {
-	return !p.st.Migrated && os.Getenv(chezmoiEnv) == "1"
+	return p.unmigrated != nil || !p.st.Migrated && os.Getenv(chezmoiEnv) == "1"
 }
 
 // migrateFirst seeds the merge targets when this install has not migrated:
 // whichever of the step list or the after-apply script runs first, seeding comes
-// before sync. It
-// never runs inside a chezmoi script (see mergeWaits).
-func (e Env) migrateFirst(ctx context.Context) error {
+// before sync. It never runs inside a chezmoi script (see mergeWaits). When
+// MigrateInput fails, that error is returned as unmigrated, not as err: the merge
+// targets wait (they fail closed) and the other targets still sync.
+func (e Env) migrateFirst(ctx context.Context) (unmigrated, err error) {
 	st, err := LoadState(e.Home)
 	if err != nil || st.Migrated || e.MigrateInput == nil || os.Getenv(chezmoiEnv) == "1" {
-		return err
+		return nil, err
 	}
 	in, err := e.MigrateInput(ctx)
 	if err != nil {
-		return err
+		return err, nil
 	}
-	return MigrateSeed(e, in)
+	return nil, MigrateSeed(e, in)
 }
 
 // Pending reports whether Sync would change a file or the state. Nothing is
@@ -115,9 +128,10 @@ func Pending(env Env) (bool, error) {
 
 type planner struct {
 	*session
-	env    Env
-	dry    bool
-	answer *bufio.Reader
+	env        Env
+	dry        bool
+	unmigrated error // why files-migrate could not run: the merge targets wait
+	answer     *bufio.Reader
 }
 
 func newPlanner(s *session, env Env, dry bool) *planner {
@@ -138,9 +152,11 @@ func (p *planner) plan() ([]edit, error) {
 		edits = append(edits, e...)
 	}
 	if p.mergeWaits() {
-		p.report(mergeWaitLine())
-		if !p.dry && p.env.Stdout != nil {
-			fmt.Fprintln(p.env.Stdout, mergeWaitLine()) // visible in the output of chezmoi apply
+		for _, line := range p.waitLines() {
+			p.report(line)
+			if !p.dry && p.env.Stdout != nil {
+				fmt.Fprintln(p.env.Stdout, line) // visible in the output of chezmoi apply
+			}
 		}
 	} else {
 		for _, sp := range mergeSpecs {

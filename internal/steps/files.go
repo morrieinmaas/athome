@@ -244,11 +244,12 @@ func initFilesMigrate() Step {
 	return s
 }
 
-// FilesMigrateInput is the input of files-migrate for a caller with no run in
-// progress (`athome files sync` run by hand): the source is the one chezmoi has
-// pinned. It must not run inside a chezmoi script, which holds chezmoi's lock.
-// chezmoi having applied nothing (an empty state) means nothing to migrate, and
-// `chezmoi status` is not asked then, since it needs a source.
+// FilesMigrateInput is the input of files-migrate's seeding for a caller with no
+// run in progress (`athome files sync` run by hand): the source is the one
+// chezmoi has pinned, and only what chezmoi last wrote is read (no status: the
+// seeding does not use it). It must not run inside a chezmoi script, which holds
+// chezmoi's lock. chezmoi having applied nothing (an empty state) means nothing
+// to migrate.
 func FilesMigrateInput(ctx context.Context, r run.Runner, home string) (files.MigrateInput, error) {
 	res, err := r.Run(ctx, run.Cmd{Name: "chezmoi", Args: []string{"source-path"}})
 	if err != nil {
@@ -258,11 +259,6 @@ func FilesMigrateInput(ctx context.Context, r run.Runner, home string) (files.Mi
 	if res.Code != 0 || src == "" {
 		return files.MigrateInput{}, fmt.Errorf("chezmoi source-path exited %d with %q: %s", res.Code, src, strings.TrimSpace(res.Stderr))
 	}
-	env := &Env{Run: r, Home: home, Source: src}
-	in := files.MigrateInput{CreateOnce: createOnce(src)}
-	if in.LastRender, err = lastRender(ctx, env); err != nil || len(in.LastRender) == 0 {
-		return in, err
-	}
-	in.Status, err = statusLines(ctx, env)
-	return in, err
+	last, err := lastRender(ctx, &Env{Run: r, Home: home, Source: src})
+	return files.MigrateInput{LastRender: last}, err
 }

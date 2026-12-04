@@ -159,19 +159,23 @@ func TestSyncWithMigrateInput(t *testing.T) {
 			t.Errorf("a second sync changed the state, or MigrateInput ran %d times", calls)
 		}
 	})
-	t.Run("a failing input fails the sync", func(t *testing.T) {
+	// A failing input must not stop the other targets: they sync, and the merge
+	// targets wait, untouched and unmarked, until a later sync can migrate.
+	t.Run("a failing input leaves the merge targets waiting", func(t *testing.T) {
 		f := newFx(t)
 		f.write(starship, old)
 		f.write(starshipFr, "add_newline = true\n")
-		env := f.env(func(e *files.Env) {
+		f.sync(func(e *files.Env) {
 			e.MigrateInput = func(context.Context) (files.MigrateInput, error) {
 				return files.MigrateInput{}, errors.New("chezmoi is broken")
 			}
 		})
-		if err := files.Sync(context.Background(), env); err == nil {
-			t.Error("Sync ignored a failing MigrateInput")
-		}
 		f.assertFile(starship, old)
+		f.assertFile(".zshrc", pair(".zshrc")) // the include targets are written
+		f.wantReport("could not migrate: chezmoi is broken")
+		if st := f.state(); len(st.Seeded) != 0 || st.Migrated {
+			t.Errorf("the failed migration marked something: seeded %v, migrated %v", st.Seeded, st.Migrated)
+		}
 	})
 }
 

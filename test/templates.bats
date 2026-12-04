@@ -296,12 +296,15 @@ render_ssh_config() {
 
 PQ_KEX='KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com'
 
-@test "ssh config: macOS with OpenSSH 9.9+ prefers post-quantum kex once, before the first Host" {
+@test "ssh config: macOS with OpenSSH 9.9+ adds only the kex block, after config.local and before the first Host" {
   out="$(render_ssh_config personal darwin "OpenSSH_10.3p1, LibreSSL 3.3.6")"
+  line() { printf '%s\n' "$out" | grep -nm1 "$@" | cut -d: -f1; }
   [ "$(printf '%s\n' "$out" | grep -cxF "$PQ_KEX")" -eq 1 ]
-  kex_line="$(printf '%s\n' "$out" | grep -nxF "$PQ_KEX" | cut -d: -f1)"
-  host_line="$(printf '%s\n' "$out" | grep -n '^Host ' | head -1 | cut -d: -f1)"
-  [ "$kex_line" -lt "$host_line" ]
+  [ "$(line -x 'Include config.local')" -lt "$(line -xF "$PQ_KEX")" ]
+  [ "$(line -xF "$PQ_KEX")" -lt "$(line '^Host ')" ]
+  # Without its blank line, four comment lines and the kex line, it is the linux render.
+  stripped="$(printf '%s\n' "$out" | PQ_KEX="$PQ_KEX" perl -0pe 's/\n\n(#[^\n]*\n){4}\Q$ENV{PQ_KEX}\E//')"
+  [ "$stripped" = "$(render_ssh_config personal linux "OpenSSH_10.3p1, OpenSSL 3.5.0")" ]
 }
 
 @test "ssh config: no kex line on macOS with OpenSSH before 9.9, a missing ssh or unparsable output" {

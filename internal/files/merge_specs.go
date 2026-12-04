@@ -65,7 +65,7 @@ func leafLines(ls []leaf) map[string][]string {
 	lines := map[string][]string{}
 	for _, l := range ls {
 		own := splitLines([]byte(l.text))
-		if soleLines(sitting, l, len(own)) {
+		if !l.shared && soleLines(sitting, l, len(own)) {
 			lines[l.ptr] = own
 		}
 	}
@@ -85,7 +85,7 @@ func soleLines(sitting map[int]int, l leaf, n int) bool {
 // it: a key written exactly as the fragment writes it (the same lines, on lines
 // of its own) becomes athome's; any other key the user holds, a changed value or
 // the same value with a comment on its line, is theirs and is reported.
-func adopt(have, want []leaf) (keys map[string]any, lines map[string][]string, notes []string) {
+func adopt(have, want []leaf, key func(string) string) (keys map[string]any, lines map[string][]string, notes []string) {
 	cur := map[string]leaf{}
 	for _, l := range have {
 		cur[l.ptr] = l
@@ -96,7 +96,7 @@ func adopt(have, want []leaf) (keys map[string]any, lines map[string][]string, n
 		l, there := cur[w.ptr]
 		switch {
 		case !there:
-		case reflect.DeepEqual(l.val, w.val) && slices.Equal(splitLines([]byte(l.text)), splitLines([]byte(w.text))) && own[w.ptr] != nil:
+		case reflect.DeepEqual(l.val, w.val) && slices.EqualFunc(splitLines([]byte(l.text)), splitLines([]byte(w.text)), func(a, b string) bool { return key(a) == key(b) }) && own[w.ptr] != nil:
 			keys[w.ptr], lines[w.ptr] = w.val, own[w.ptr]
 		default:
 			notes = append(notes, noteKept+w.ptr)

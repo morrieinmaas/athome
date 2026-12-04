@@ -19,6 +19,7 @@ type jdoc struct {
 	root *hujson.Value // nil for a blank file
 	bom  []byte
 	body []byte
+	ix   lineIndex
 }
 
 type jsoncC struct{}
@@ -29,7 +30,7 @@ var utf8BOM = []byte("\xef\xbb\xbf")
 
 func parseJSONC(data []byte) (*jdoc, error) {
 	d := &jdoc{body: bytes.TrimPrefix(data, utf8BOM)}
-	d.bom = data[:len(data)-len(d.body)]
+	d.bom, d.ix = data[:len(data)-len(d.body)], newLineIndex(d.body)
 	if blankBytes(d.body) {
 		return d, nil
 	}
@@ -85,13 +86,13 @@ func (jsoncC) leaves(data []byte) (out []leaf, err error) {
 	if err != nil || d.root == nil {
 		return nil, err
 	}
-	ix := newLineIndex(d.body)
-	var walk func(o *hujson.Object, ptr string) error
-	walk = func(o *hujson.Object, ptr string) error {
-		for _, m := range o.Members {
+	var walk func(host *hujson.Value, ptr string) error
+	walk = func(host *hujson.Value, ptr string) error {
+		o := host.Value.(*hujson.Object)
+		for i, m := range o.Members {
 			p := ptr + "/" + esc(jsonKey(m))
 			if sub, ok := m.Value.Value.(*hujson.Object); ok && len(sub.Members) > 0 {
-				if err := walk(sub, p); err != nil {
+				if err := walk(&o.Members[i].Value, p); err != nil {
 					return err
 				}
 				continue
@@ -100,37 +101,46 @@ func (jsoncC) leaves(data []byte) (out []leaf, err error) {
 			if err != nil {
 				return err
 			}
-			text, line := ix.at(d.body, m.Name.StartOffset, m.Value.EndOffset)
-			out = append(out, leaf{ptr: p, val: norm(val), raw: string(hujson.Value{Value: m.Value.Value}.Pack()), text: text, line: line})
+			text, line := d.ix.at(d.body, m.Name.StartOffset, m.Value.EndOffset)
+			out = append(out, leaf{ptr: p, val: norm(val), raw: string(hujson.Value{Value: m.Value.Value}.Pack()), text: text, line: line, shared: d.sharesBraces(host, m)})
 		}
 		return nil
 	}
-	return out, walk(d.root.Value.(*hujson.Object), "")
+	return out, walk(d.root, "")
 }
 
-// member finds the member at ptr, a value and never a container, and the
-// object it is in.
-func (d *jdoc) member(ptr string) (*hujson.Object, int) {
+// member finds the member at ptr, a value and never a container, and the object
+// it is in, and the value that holds that object.
+func (d *jdoc) member(ptr string) (*hujson.Object, int, *hujson.Value) {
 	if d.root == nil {
-		return nil, 0
+		return nil, 0, nil
 	}
-	o := d.root.Value.(*hujson.Object)
+	host := d.root
+	o := host.Value.(*hujson.Object)
 	parts := ptrParts(ptr)
 	for i, part := range parts {
 		at := slices.IndexFunc(o.Members, func(m hujson.ObjectMember) bool { return jsonKey(m) == part })
 		if at < 0 {
-			return nil, 0
+			return nil, 0, nil
 		}
 		sub, isObj := o.Members[at].Value.Value.(*hujson.Object)
 		switch {
 		case i == len(parts)-1 && (!isObj || len(sub.Members) == 0):
-			return o, at
+			return o, at, host
 		case !isObj || i == len(parts)-1:
-			return nil, 0
+			return nil, 0, nil
 		}
-		o = sub
+		host, o = &o.Members[at].Value, sub
 	}
-	return nil, 0
+	return nil, 0, nil
+}
+
+// sharesBraces is true when the member's lines also hold a brace of the object
+// it is in, which an edit of the member would rewrite.
+func (d *jdoc) sharesBraces(host *hujson.Value, m hujson.ObjectMember) bool {
+	first, last := d.ix.of(m.Name.StartOffset), d.ix.of(max(m.Value.EndOffset-1, m.Name.StartOffset))
+	open, shut := d.ix.of(host.StartOffset), d.ix.of(host.EndOffset-1)
+	return open >= first && open <= last || shut >= first && shut <= last
 }
 
 func jsonRaw(raw string) (hujson.ValueTrimmed, error) {
@@ -143,9 +153,12 @@ func (jsoncC) set(data []byte, l leaf) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	o, i := d.member(l.ptr)
+	o, i, host := d.member(l.ptr)
 	if o == nil {
 		return nil, errors.New("no such key: " + l.ptr)
+	}
+	if d.sharesBraces(host, o.Members[i]) {
+		return nil, errClash
 	}
 	if o.Members[i].Value.Value, err = jsonRaw(l.raw); err != nil {
 		return nil, err
@@ -177,9 +190,12 @@ func (jsoncC) del(data []byte, ptr string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	o, i := d.member(ptr)
+	o, i, host := d.member(ptr)
 	if o == nil {
 		return nil, errors.New("no such key: " + ptr)
+	}
+	if d.sharesBraces(host, o.Members[i]) {
+		return nil, errClash
 	}
 	keep := commentsOf(o.Members[i].Name.BeforeExtra)
 	trailing := o.Members[i].Value.AfterExtra != nil
@@ -282,6 +298,9 @@ func addMember(host *hujson.Value, body []byte, chain []string, raw, br string) 
 	// A comment that ends the last member's line stays on that line, after the comma.
 	before := br + ind
 	if end := strings.Index(string(o.AfterExtra), "\n"); end > 0 && !hujson.Extra(o.AfterExtra[:end]).IsStandard() {
+		if open := strings.LastIndex(string(o.AfterExtra[:end]), "/*"); open >= 0 && !strings.Contains(string(o.AfterExtra[open:end]), "*/") {
+			return errClash // a block comment that goes on past the line
+		}
 		end = len(strings.TrimSuffix(string(o.AfterExtra[:end]), "\r")) // the line ending stays with the brace
 		before, o.AfterExtra = string(o.AfterExtra[:end])+before, o.AfterExtra[end:]
 	}

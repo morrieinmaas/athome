@@ -114,7 +114,7 @@ func (m *merged) dropUnwanted(c codec, cur []leaf, wanted map[string]bool) error
 			continue
 		}
 		if have, there := v.have[ptr]; there && !v.fixed[ptr] && reflect.DeepEqual(have, m.keys[ptr]) && m.ownsNow(c, ptr) {
-			if err := m.drop(c, ptr); err != nil {
+			if err := m.drop(c, ptr); err != nil && !errors.Is(err, errClash) { // a clash leaves the key the user's
 				return err
 			}
 		}

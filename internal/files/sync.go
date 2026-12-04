@@ -231,7 +231,7 @@ func (p *planner) mergeFile(sp mergeSpec, want []leaf, data []byte, t Target) (m
 		if err != nil {
 			return merged{}, err
 		}
-		rec.keys, rec.lines, notes = adopt(have, want)
+		rec.keys, rec.lines, notes = adopt(have, want, lineKeyFor(sp.c))
 	}
 	m, err := mergeKeys(sp.c, data, want, rec)
 	m.notes = append(notes, m.notes...)

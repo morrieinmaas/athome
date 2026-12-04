@@ -17,12 +17,13 @@ import (
 // its JSON Pointer. raw is the value as written in the source, so a value
 // athome adds or updates keeps the fragment's own formatting.
 type leaf struct {
-	ptr   string
-	val   any
-	raw   string
-	fixed bool   // read for comparing only: never edited (YAML flow style)
-	text  string // the source lines of the entry, as found
-	line  int    // the number of the first of them
+	ptr    string
+	val    any
+	raw    string
+	fixed  bool   // read for comparing only: never edited (YAML flow style)
+	text   string // the source lines of the entry, as found
+	line   int    // the number of the first of them
+	shared bool   // the lines also hold a brace of the container the value is in
 }
 
 // codec reads and splices one file format. leaves lists the values in document
@@ -202,9 +203,12 @@ func newLineIndex(data []byte) lineIndex {
 	return ix
 }
 
+// of is the number of the line an offset is on.
+func (ix lineIndex) of(off int) int { return sort.SearchInts(ix, off+1) - 1 }
+
 // at is the text of the lines data[from:to] sits on, and the number of the first.
 func (ix lineIndex) at(data []byte, from, to int) (string, int) {
-	return linesText(data, from, to), sort.SearchInts(ix, from+1) - 1
+	return linesText(data, from, to), ix.of(from)
 }
 
 // linesText is the text of the lines that data[from:to] sits on, without the

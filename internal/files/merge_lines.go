@@ -44,6 +44,14 @@ func jsonLineKey(l string) string {
 	return strings.TrimRight(commaBeforeComment.ReplaceAllString(l, "$1"), ", \t")
 }
 
+// lineKeyFor is how a codec's lines are compared: JSON lines by jsonLineKey.
+func lineKeyFor(c codec) func(string) string {
+	if _, ok := c.(jsoncC); ok {
+		return jsonLineKey
+	}
+	return func(l string) string { return l }
+}
+
 // lineKey is a line as the guard compares it.
 func (m *merged) lineKey(l string) string {
 	if m.json {

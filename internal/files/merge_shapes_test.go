@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -609,4 +610,59 @@ func TestSeededFileWithOneLineObjects(t *testing.T) {
 func TestJSONCCRLFLineCommentOnTheLastMember(t *testing.T) {
 	f := newFx(t)
 	f.wantMerge(zedSet, zedSetFr, "{\r\n  \"a\": 1 // mine\r\n}\r\n", "{\"b\": 2}\n", "", "{\r\n  \"a\": 1, // mine\r\n  \"b\": 2\r\n}\r\n")
+}
+
+// R14: only a line that holds one value and no brace of a container is athome's.
+// The untouched shipped fastfetch file, synced and torn down, has no line
+// rewritten, and a re-sync after that is not stuck.
+func TestShippedFastfetchTeardownRewritesNoLine(t *testing.T) {
+	const rel = ".config/fastfetch/config.jsonc"
+	shipped, err := os.ReadFile("../../home/dot_config/athome/files/fastfetch/config.jsonc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFx(t)
+	f.write(rel, string(shipped))
+	f.write(".config/athome/files/fastfetch/config.jsonc", string(shipped))
+	if err := files.Migrate(f.env(), files.MigrateInput{LastRender: map[string]string{rel: sha(string(shipped))}}); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	f.assertFile(rel, string(shipped))
+	if err := files.Unsync(f.home, files.NewLazyRun(f.home, fixedClock()).Backup); err != nil {
+		t.Fatal(err)
+	}
+	if f.exists(rel) {
+		whole := strings.Split(string(shipped), "\n")
+		for _, line := range strings.Split(strings.TrimSpace(f.read(rel)), "\n") {
+			if !slices.ContainsFunc(whole, func(w string) bool { return strings.TrimRight(w, ", ") == strings.TrimRight(line, ", ") }) {
+				t.Errorf("teardown rewrote a line: %q", line)
+			}
+		}
+	}
+	f.sync()
+	for _, r := range f.state().Reports {
+		if strings.HasPrefix(r, "could not") {
+			t.Errorf("a re-sync is stuck: %q", r)
+		}
+	}
+}
+
+func TestJSONCBlockCommentRunningPastTheLine(t *testing.T) {
+	f := newFx(t)
+	const in = "{\n  \"a\": 1 /* off:\n  \"b\": 2 */\n}\n"
+	f.wantMerge(zedSet, zedSetFr, in, "{\"c\": 3}\n", "", in)
+	f.wantReport("kept your value: /c")
+}
+
+// A trailing comma the user's append put on a line does not stop the adoption.
+func TestAdoptsAKeyWhoseCommaMoved(t *testing.T) {
+	f := newFx(t)
+	f.write(zedSet, "{\n  \"a\": 1,\n  \"u\": 2\n}\n")
+	f.write(zedSetFr, "{\n  \"a\": 1\n}\n")
+	f.setState(fmt.Sprintf(`{"version":1,"targets":{%q:{"created":false,"adopt":true}}}`, zedSet))
+	f.sync()
+	if _, ok := f.keys(zedSet)["/a"]; !ok {
+		t.Errorf("the key was not adopted; reports %q", f.state().Reports)
+	}
 }

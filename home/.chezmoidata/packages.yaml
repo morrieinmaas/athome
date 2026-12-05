@@ -108,8 +108,7 @@ linux:
     - {name: niri, gui: true}
 
     - {name: greetd, gui: true}
-
-    - {name: greetd-tuigreet, gui: true}
+    - {name: noctalia-greeter, gui: true}               # login screen in the Noctalia look, run by greetd (run_once_11); matches the lock screen
 
     - fastfetch
     - xonsh
@@ -145,19 +144,15 @@ linux:
     # session to fall back to. No `gnome` group install (that drags in
     # gnome-music/weather/etc.).
     #
-    # GDM is installed EXPLICITLY below rather than assumed from archinstall's
-    # GNOME profile, which is what the previous version did: on a Minimal or
-    # non-GNOME install you silently got greetd instead, and the niri-as-default
-    # logic in run_once_11 never fired because it is gated on GDM being active.
-    # run_once_11 sets niri as the per-user default session via AccountsService;
-    # GNOME stays one click away in the GDM gear menu. greetd remains only as a
-    # fallback for machines where gdm is somehow absent.
+    # The login screen is greetd + noctalia-greeter (above), with niri as the
+    # default session and GNOME in its session picker. GDM stays installed but
+    # disabled: run_once_11 falls back to it when noctalia-greeter is missing.
     - {name: gnome-shell, gui: true}                    # core GNOME compositor
     - {name: gnome-session, gui: true}                  # session manager + .desktop entries
     - {name: gnome-control-center, gui: true}           # settings
     - {name: mutter, gui: true}                         # GNOME's window manager
     - {name: gnome-keyring, gui: true}                  # credential storage (native ssh-agent path on Linux; many GNOME apps)
-    - {name: gdm, gui: true}                            # display manager. Chosen over greetd because it is the only greeter here with a SESSION PICKER: run_once_11 sets niri as the per-user default via AccountsService, and GNOME stays one click away in the gear menu. tuigreet can launch a session but has no per-user default, so that arrangement cannot exist under greetd.
+    - {name: gdm, gui: true}                            # fallback display manager, disabled while noctalia-greeter is installed (see the note above)
     - {name: nautilus, gui: true}                       # file manager
     - {name: gpaste, gui: true}                         # clipboard history for the GNOME fallback session (ships its Shell extension; enabled by run_once_after_23). niri has Noctalia's own (Ctrl+Alt+V) — GPaste only runs under GNOME.
     # ── Noctalia deps (docs.noctalia.dev/noctalia/getting-started/installation) ──
@@ -284,7 +279,7 @@ fedora:
     - {name: zed, gui: true}
 
     - {name: greetd, gui: true}                       # Fedora main repo
-    - {name: tuigreet, gui: true}                     # Fedora main repo (Arch: greetd-tuigreet)
+    - {name: tuigreet, gui: true}                     # Fedora main repo (Arch uses noctalia-greeter)
     - {name: nerd-fonts-jetbrains-mono, gui: true}    # from che/nerd-fonts COPR. Non-fatal if absent: the nerd-font COPRs often lag the NEWEST Fedora (no F44 build yet as of 2026-06), so this may skip on a bleeding-edge release until the COPR catches up — cosmetic only (ghostty/tmux glyphs).
     # ── wayland / GNOME fallback / desktop (the GNOME spin ships most already) ──
     - NetworkManager
@@ -336,7 +331,7 @@ fedora:
     - {name: gnome-extensions-app, gui: true}         # = Arch gnome-shell-extensions (manage GNOME extensions)
     - {name: gnome-keyring, gui: true}
 
-    - {name: gdm, gui: true}                          # display manager; niri default + GNOME selectable (see the Arch note)
+    - {name: gdm, gui: true}                          # display manager; run_once_11 sets niri as the default, GNOME stays selectable
     - {name: mutter, gui: true}
 
     # ── rootless podman backing bits ──

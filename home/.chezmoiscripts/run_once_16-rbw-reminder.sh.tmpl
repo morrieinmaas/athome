@@ -7,6 +7,7 @@
 # bootstrap.sh) has no ATHOME_BOOTSTRAP, so it DOES get this one-time nudge.
 set -uo pipefail
 
+{{ include ".chezmoitemplates/followup.sh" }}
 [[ -n "${ATHOME_BOOTSTRAP:-}" ]] && exit 0
 
 # rbw may be in nanobrew's prefix (macOS); make it findable without activating mise.
@@ -18,7 +19,5 @@ if ! rbw unlocked >/dev/null 2>&1; then
   echo "==> Bitwarden (rbw) isn't set up on this machine yet."
   echo "    Run \`bw-setup\` to log in (register once on official cloud, then unlock)."
   echo "    Details: docs/secrets.md"
-  if [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]]; then
-    printf '  • %s\n' "Bitwarden: run \`bw-setup\` to access secrets. See docs/secrets.md." >> "$ATHOME_FOLLOWUP_LOG"
-  fi
+  followup "Bitwarden: run \`bw-setup\` to access secrets. See docs/secrets.md."
 fi

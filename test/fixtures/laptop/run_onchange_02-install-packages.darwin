@@ -8,6 +8,16 @@
 # installed" check), so re-running is cheap.
 set -euo pipefail
 
+# shellcheck shell=bash
+# Helper: append a manual follow-up note (printed by bootstrap.sh at end).
+# Scripts whose rerun has side effects keep an inline copy, since switching
+# would rerun them: run_onchange_03, run_once_08, run_once_after_20.
+followup() {
+  if [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]]; then
+    printf '  • %s\n' "$*" >> "$ATHOME_FOLLOWUP_LOG"
+  fi
+}
+
 # Hash to force re-run on change:
 
 # Tally so a SYSTEMIC failure (empty toolchain) can't pass silently. Assigned
@@ -118,7 +128,7 @@ install_one() {
 if ! command -v nb >/dev/null 2>&1; then
   msg="nb (nanobrew) not on PATH — run_once_before_01 must install it first. Native packages skipped; re-run \`chezmoi apply\` once nb is present."
   echo "!! $msg" >&2
-  [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]] && printf '  • %s\n' "$msg" >> "$ATHOME_FOLLOWUP_LOG"
+  followup "$msg"
   exit 0
 fi
 
@@ -129,7 +139,7 @@ echo "==> nb self-update"
 if ! out="$(nb update 2>&1)"; then
   msg="nb update failed: $(printf '%s' "$out" | tail -1). Install the latest nb from github.com/justrach/nanobrew/releases by hand."
   echo "!! $msg" >&2
-  [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]] && printf '  • %s\n' "$msg" >> "$ATHOME_FOLLOWUP_LOG"
+  followup "$msg"
 fi
 
 echo "==> nb formulae (common + darwin)"
@@ -184,9 +194,9 @@ echo "==> package install complete ($INSTALL_OK ok, $INSTALL_FAIL failed)"
 if (( INSTALL_FAIL > 0 )); then
   msg="packages that did NOT install:${INSTALL_FAILED_PKGS} — retry with the package manager directly to see why, then re-run \`mise run apply\`."
   echo "    ! $msg" >&2
-  # ATHOME_FOLLOWUP_LOG is only set when bootstrap is the caller; a standalone
+  # followup only writes when bootstrap is the caller; a standalone
   # `mise run apply` has the stderr line above and the summary and nothing else.
-  [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]] && printf '  • %s\n' "$msg" >> "$ATHOME_FOLLOWUP_LOG"
+  followup "$msg"
 fi
 
 # Discoverability guard (AGENTIC-SYSTEMS: errors must be surfaceable). A few
@@ -206,5 +216,5 @@ if (( INSTALL_FAIL > 0 && INSTALL_OK == 0 )); then
     echo "  ############################################################"
     echo ""
   } >&2
-  [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]] && printf '  • %s\n' "$msg" >> "$ATHOME_FOLLOWUP_LOG"
+  followup "$msg"
 fi

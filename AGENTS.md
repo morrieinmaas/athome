@@ -155,7 +155,9 @@ gone after the history squash; the fixes live in the current tree).
 | niri config silently doesn't apply (no Mod keys, no rounded corners, the shell reports "failed to parse config file") | niri config has a parse error — cascade affects every customization at once | keep `home/.chezmoitemplates/niri/config.kdl` valid against the current niri schema |
 | `chezmoi apply` hangs on file-modified prompt with broken TTY input in tmux | Default `chezmoi apply` prompts when destination diverges from source; the prompt input is flaky in tmux | bootstrap passes `--force` to `chezmoi init --apply` |
 | Bootstrap uploads a work SSH key to GitHub on a personal machine | SSH keygen + upload looped over all three identities regardless of `--machine` | gate by the `IDENTITIES` array |
-| First boot lands in TTY not a graphical login | archinstall's Niri profile pins lightdm, our setup expects greetd | `run_once_11` handles any display-manager and only enables greetd if NO DM is configured (respects archinstall's pick) |
+| First boot lands in TTY not a graphical login | archinstall's Niri profile pins lightdm, our setup expects greetd | `run_once_11` replaces only GDM or no DM (with greetd + noctalia-greeter, else GDM); any other DM is left alone |
+| Login is GDM's GNOME look while the lock screen is Noctalia's | GDM was the DM | Arch: greetd + `noctalia-greeter`, niri default via `/var/lib/noctalia-greeter/greeter.toml`, GNOME in its session picker; GDM stays installed but disabled as a fallback |
+| Screen freezes on the login or lock screen after resume from hibernate (Intel laptop) | i915 panel self refresh (PSR) | `run_once_28` writes `/etc/modprobe.d/athome-i915.conf` (`enable_psr=0`) and rebuilds the initramfs; after a reboot `cat /sys/module/i915/parameters/enable_psr` prints 0 |
 | zsh's Ctrl+A prints literal `^A` | `$EDITOR=nvim` triggers zsh's vi-mode auto-detect (substring match on "vi") | force `bindkey -e` |
 | Git push / ssh auth | GPG/gpg-agent retired (Phase 5). SSH keys are passphrase-less (`ssh-keygen -N ""`) and pinned per-host via `IdentityFile` + `IdentitiesOnly`, so ssh + SSH commit signing read the key files directly — **no agent needed**. Don't re-introduce an `SSH_AUTH_SOCK` override pointing at a gpg/ssh agent. | Phase 5 design |
 | Noctalia bar says "wifi disabled" but `nmcli` works | Noctalia shells out to `nmcli` (not D-Bus); needs to be RESTARTED after switching backend so `nmcli -t monitor` re-attaches | `networkmanager` is pinned; recover with `pkill -x noctalia && noctalia -d` |
@@ -177,8 +179,7 @@ IPC is `noctalia msg <command>` in v5; v4's `qs -c noctalia-shell ipc call <a> <
 - wallpaper daemon (was swww as primary): `noctalia msg wallpaper-next|-random|-set|-get`
 - media/volume/brightness keys: `noctalia msg volume-up|volume-mute|mic-mute|brightness-up|media toggle`
 
-**Noctalia v5 DOES ship a greeter** (`noctalia-greeter`, for greetd; it selects user + Wayland session and supports a default session). athome still uses GDM, chosen because it offers a session picker; noctalia-greeter is a viable alternative that would match the shell's palette. v4 shipped no greeter, which is what the following note was written against.
-**v4 note:** v4 had `Modules/LockScreen/` but no `Modules/Greeter/`, so the login screen came from elsewhere. athome now installs **GDM** (`run_once_11` sets niri as the per-user default via AccountsService, GNOME stays selectable at the gear); Noctalia takes over after login either way.
+**Login screen: greetd + `noctalia-greeter`** (Arch, docs.noctalia.dev/greeter). greetd runs `/usr/bin/noctalia-greeter-session`, never the `noctalia-greeter` client. `run_once_11` sets niri as the default in `/var/lib/noctalia-greeter/greeter.toml` only when that file does not exist; GNOME is in the session picker (best-effort under this greeter). `[shell.greeter_sync]` in `athome.toml` keeps its look in step with the shell. On Arch GDM stays installed but disabled, as the fallback. On Fedora (no `noctalia-greeter` package yet) GDM remains the active DM, with niri as the AccountsService default and GNOME at the gear. To go back: `sudo systemctl disable greetd && sudo systemctl enable gdm`.
 
 Authoritative IPC verb list: `noctalia msg --help` on the machine (57 verbs in v5.1.0). The old v4 pointer was `Services/Control/IPCService.qml` in the noctalia-shell repo.
 
@@ -216,7 +217,7 @@ When you need ground truth (rather than my paraphrase), go here:
 After a sequence of "this should work" → "no it doesn't" cycles, **stop pushing code and ask the user for a diagnostic dump** instead. The pattern that's worked best in this repo:
 
 ```bash
-{ echo "=== display ==="; ls -la /etc/systemd/system/display-manager.service 2>&1; systemctl is-enabled greetd lightdm ly 2>&1
+{ echo "=== display ==="; ls -la /etc/systemd/system/display-manager.service 2>&1; systemctl is-enabled greetd gdm lightdm ly 2>&1
   echo; echo "=== LUKS ==="; lsblk -f | head -20
   echo; echo "=== noctalia ==="; pacman -Q noctalia-shell 2>&1; pgrep -la qs 2>&1
   echo; echo "=== failing services ==="; systemctl --user --failed --no-pager 2>&1; systemctl --failed --no-pager 2>&1

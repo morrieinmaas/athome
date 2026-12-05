@@ -1,0 +1,35 @@
+{{ if and (eq .chezmoi.os "linux") (ne .machineType "remote") -}}
+#!/usr/bin/env bash
+# Intel i915 laptops: switch off panel self refresh (PSR), which freezes the
+# panel on the login and lock screen after resume from hibernate on Whiskey Lake
+# ThinkPads (T490s). Skipped when the module is absent or enable_psr is already
+# set on the kernel command line or in an uncommented modprobe.d line.
+set -euo pipefail
+
+# Headless CI/e2e (ATHOME_CI=1): systemd, GUI and hardware are absent;
+# skip cleanly so the e2e exercises the rest of the bootstrap. See test/e2e/.
+if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping headless setup ($(basename "$0"))"; exit 0; fi
+
+{{ include ".chezmoitemplates/followup.sh" }}
+conf=/etc/modprobe.d/athome-i915.conf
+[[ -d /sys/module/i915 ]] || exit 0
+if [[ -e "$conf" ]] || grep -Eqs '^[^#]*enable_psr=' /proc/cmdline /etc/modprobe.d/*; then
+  echo "✓ i915 enable_psr already set, leaving it alone"
+  exit 0
+fi
+
+echo "==> i915: disabling panel self refresh ($conf)"
+printf '# PSR freezes the panel after resume on Whiskey Lake ThinkPads.\noptions i915 enable_psr=0\n' |
+  sudo tee "$conf" >/dev/null
+# i915 loads from the initramfs, so the option only applies after a rebuild.
+# A failed rebuild is a followup, not an abort: the next run skips this script.
+rebuild=""
+if command -v mkinitcpio >/dev/null 2>&1; then rebuild="mkinitcpio -P"
+elif command -v dracut >/dev/null 2>&1; then rebuild="dracut -f"
+fi
+if [[ -n "$rebuild" ]]; then
+  # shellcheck disable=SC2086 # the command and its flag are meant to split
+  sudo $rebuild || followup "initramfs rebuild failed; run: sudo $rebuild"
+fi
+followup "Reboot for i915 enable_psr=0, then check: cat /sys/module/i915/parameters/enable_psr (expect 0)"
+{{ end -}}

@@ -99,7 +99,7 @@ install_one() {
   install_one yay "librewolf"
   install_one yay "niri"
   install_one yay "greetd"
-  install_one yay "greetd-tuigreet"
+  install_one yay "noctalia-greeter"
   install_one yay "fastfetch"
   install_one yay "xonsh"
   install_one yay "gnome-shell-extensions"

@@ -258,11 +258,17 @@ Always `mise run diff` before `apply` if you suspect uncaptured live edits.
   share helpers from **`scripts/lib/`** (`ssh.sh`) — source
   them; don't re-inline.
 - **chezmoi `run_*` scripts are islands.** They run rendered-standalone in
-  chezmoi's apply context and **cannot `source` `scripts/lib/`**. So each one
-  that needs them carries its *own* small copy of two patterns — by design, not
-  oversight:
+  chezmoi's apply context and **cannot `source` `scripts/lib/`**. Shared shell
+  helpers live in `home/.chezmoitemplates/` and are pulled in at render time
+  (the script must be a `.tmpl`):
+  - **follow-up note:** `{{ include ".chezmoitemplates/followup.sh" }}`, then `followup "…"`.
+    A script whose rerun has side effects keeps its inline copy, since
+    switching would rerun it (run_onchange_03, run_once_08, run_once_after_20).
+  - **backups:** `{{ include ".chezmoitemplates/backup.sh" }}` (`athome_backup`, `athome_backup_copy`)
+
+  Each one that needs them carries its *own* small copy of two patterns, by
+  design, not oversight:
   - **nanobrew on PATH:** `[[ -d /opt/nanobrew/prefix/bin ]] && export PATH="/opt/nanobrew/prefix/bin:$PATH"`
-  - **follow-up note:** `[[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]] && printf '  • %s\n' "…" >> "$ATHOME_FOLLOWUP_LOG"`
   - and the `ATHOME_CI` skip guard: `if [ -n "${ATHOME_CI:-}" ]; then echo "…skip…"; exit 0; fi`
   Copy these verbatim into new `run_*` scripts. The github ssh-seed in
   `run_before_00` likewise **mirrors** `scripts/lib/ssh.sh` — keep the two in sync.

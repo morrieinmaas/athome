@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Linux only. Configures niri + Noctalia shell. RESPECTS whatever display
-# manager you already have (e.g. GDM from archinstall's GNOME profile) and sets
-# niri as your DEFAULT login session; only falls back to enabling greetd if NO
-# DM exists. Enables power-profiles-daemon + bluetooth.
+# Linux only. Configures niri + Noctalia shell and the login screen: greetd +
+# noctalia-greeter where it is installed (replacing GDM or no DM, never another
+# one), else GDM, with niri as the DEFAULT session and GNOME selectable.
+# Enables power-profiles-daemon + bluetooth.
 #
 # Packages themselves come from .chezmoidata/packages.yaml via
 # run_onchange_02 (noctalia-shell from AUR, plus deps).
@@ -67,6 +67,10 @@ athome_backup_copy() {
 # skip cleanly so the e2e exercises the rest of the bootstrap. See test/e2e/.
 if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping headless setup ($(basename "$0"))"; exit 0; fi
 
+# shellcheck shell=bash
+# Helper: append a manual follow-up note (printed by bootstrap.sh at end).
+# Scripts whose rerun has side effects keep an inline copy, since switching
+# would rerun them: run_onchange_03, run_once_08, run_once_after_20.
 followup() {
   if [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]]; then
     printf '  • %s\n' "$*" >> "$ATHOME_FOLLOWUP_LOG"
@@ -101,69 +105,101 @@ else
   fi
 fi
 
-# Display manager: respect whatever's already configured. We ONLY enable
-# greetd if NO DM is currently enabled — we don't replace a working one.
-#
-# Reasoning:
-#   • If you picked `ly` / `lightdm` / `sddm` / etc. during archinstall and
-#     it works, this script has no business swapping it. Greetd was a
-#     personal preference; not a requirement of the niri+Noctalia stack.
-#   • If NOTHING is configured (boot lands in TTY login) → enable greetd
-#     as a sensible default so you actually get a graphical login.
-#   • Re-run: already-enabled DM (any) → idempotent no-op.
-#
-# `display-manager.service` is the canonical systemd alias for whichever
-# greeter is "active". An EXISTING symlink means a DM is configured.
+# Display manager. `display-manager.service` is the systemd alias for the
+# enabled DM. The greeter is the one the home greetd config starts (rendered per
+# OS: noctalia-greeter on Arch, tuigreet elsewhere). noctalia-greeter replaces
+# GDM or no DM, so the login matches Noctalia's lock screen; GDM stays installed
+# as the fallback. Otherwise no DM gets GDM, else greetd with its greeter. Any
+# other DM (sddm, ly, lightdm, or GDM on Fedora) is left alone.
 current_dm=""
 if [[ -L /etc/systemd/system/display-manager.service ]]; then
   current_dm="$(basename "$(readlink /etc/systemd/system/display-manager.service)" .service)"
+  systemctl is-enabled "$current_dm" 2>/dev/null | grep -q enabled || current_dm=""
 fi
+niri_session=/usr/share/wayland-sessions/niri.desktop
+greetd_src="$HOME/.config/greetd/config.toml"
+greeter=""
+[[ ! -f "$greetd_src" ]] || greeter="$(sed -n '/^command = "/{s/^command = "\([^ "]*\).*/\1/p;q;}' "$greetd_src")"
+greeter_ok() { [[ -n "$greeter" && -x "$(command -v "$greeter")" ]]; }
+gdm_installed() { command -v gdm >/dev/null 2>&1 || [[ -f /usr/lib/systemd/system/gdm.service ]]; }
+is_noctalia() { [[ "${greeter##*/}" == noctalia-greeter-session ]]; }
 
-if [[ -n "$current_dm" ]] && systemctl is-enabled "$current_dm" 2>/dev/null | grep -q enabled; then
-  echo "✓ display manager already configured: $current_dm — leaving it alone"
-  echo "  (to switch to GDM: sudo systemctl disable $current_dm && sudo systemctl enable gdm)"
-elif command -v gdm >/dev/null 2>&1 || [[ -f /usr/lib/systemd/system/gdm.service ]]; then
-  # GDM preferred over greetd. It is the only greeter here that offers a SESSION
-  # PICKER, which is the whole point of keeping GNOME as a fallback: niri is the
-  # default (set below via AccountsService) and GNOME is one click away in the
-  # gear menu. tuigreet can launch a session but has no per-user default, so the
-  # niri-default half of that arrangement simply does not exist under greetd.
+# noctalia-greeter's own setup. Every step is non-fatal: the login still works
+# without it, it just looks plainer or opens on the last picked session.
+setup_noctalia_greeter() {
+  sudo systemd-tmpfiles --create noctalia-greeter.conf \
+    || followup "noctalia-greeter state dir not created; retry: sudo systemd-tmpfiles --create noctalia-greeter.conf"
+  sudo noctalia-greeter-apply-appearance --setup-system \
+    || followup "noctalia-greeter setup failed; retry: sudo noctalia-greeter-apply-appearance --setup-system"
+  # niri as the default session. This admin file wins over the last picked
+  # session, so an existing one is the user's and is never touched.
+  local greeter_toml=/var/lib/noctalia-greeter/greeter.toml niri_name
+  if [[ -f "$niri_session" ]] && ! sudo test -e "$greeter_toml"; then
+    niri_name="$(sed -n '/^Name=/{s///p;q;}' "$niri_session")"
+    [[ -z "$niri_name" ]] || printf '[session]\ndefault = "%s"\n' "$niri_name" | sudo install -D -m 0644 /dev/stdin "$greeter_toml" \
+      || followup "could not write $greeter_toml; set [session] default = \"$niri_name\" there by hand"
+  fi
+  sudo noctalia-greeter passwordless-sync enable "$USER" \
+    || followup "noctalia-greeter appearance sync failed (needs a recent Noctalia); retry: sudo noctalia-greeter passwordless-sync enable $USER"
+}
+
+# use_greetd backs up and installs /etc/greetd/config.toml, sets up
+# noctalia-greeter, and swaps the DM. systemd refuses a second display-manager
+# alias, so gdm goes first; a failed greetd enable falls back to gdm. No --now:
+# starting greetd would kill the running session.
+use_greetd() {
+  echo "==> login screen: greetd + $greeter"
+  # An existing /etc/greetd/config.toml is copied to the backup folder first; no
+  # copy, no write.
+  athome_backup_copy /etc/greetd/config.toml || { echo "!! could not back up /etc/greetd/config.toml; not replacing it" >&2; exit 1; }
+  sudo install -D -m 0644 "$greetd_src" /etc/greetd/config.toml
+  if is_noctalia; then setup_noctalia_greeter; fi
+  if [[ "$current_dm" == gdm ]]; then sudo systemctl disable gdm; fi
+  if ! sudo systemctl enable greetd; then
+    if { [[ "$current_dm" == gdm ]] || gdm_installed; } && sudo systemctl enable gdm; then
+      echo "!! could not enable greetd; gdm stays the display manager" >&2
+      followup "greetd could not be enabled; GDM stays the login screen. Retry: sudo systemctl disable gdm && sudo systemctl enable greetd"
+      current_dm=gdm   # so the AccountsService step below runs
+      return 0
+    fi
+    echo "!! could not enable greetd, nor gdm: no display manager is enabled" >&2
+    followup "No display manager is enabled; run: sudo systemctl enable gdm (or greetd)"
+    exit 1
+  fi
+  current_dm=greetd
+  followup "Reboot for the new login screen (niri by default, GNOME in its session picker)"
+}
+
+if greeter_ok && is_noctalia && [[ -z "$current_dm" || "$current_dm" == gdm ]]; then
+  use_greetd
+elif [[ -n "$current_dm" ]]; then
+  echo "✓ display manager already configured: $current_dm, leaving it alone"
+elif gdm_installed; then
   echo "==> no display manager configured, enabling gdm"
   sudo systemctl enable gdm
   current_dm=gdm   # so the AccountsService step below runs on this same pass
   followup "Display manager set to GDM. Reboot to land in niri; GNOME is selectable at the login gear"
+elif greeter_ok; then
+  use_greetd
 else
-  echo "==> no display manager configured and gdm not installed, enabling greetd"
-  sudo systemctl enable greetd
-  followup "Display manager changed to greetd — reboot to land in the niri session via tuigreet"
+  echo "!! no display manager enabled, and neither ${greeter:-a greetd greeter} nor gdm is installed" >&2
+  followup "No graphical login: install noctalia-greeter (Arch), tuigreet or gdm, then re-run this script"
 fi
 
-# If GDM is the active DM (installed above, or already present from e.g.
-# archinstall's GNOME profile), make
-# niri the DEFAULT login session — GNOME stays one click away in the GDM gear
-# menu. GDM reads the per-user default from AccountsService. Only acts once niri
-# is actually installed (its wayland session file exists).
-if [[ "$current_dm" == gdm ]] && [[ -f /usr/share/wayland-sessions/niri.desktop ]]; then
+# Under GDM, make niri the DEFAULT login session; GNOME stays one click away in
+# the GDM gear menu. GDM reads the per-user default from AccountsService. Only
+# when niri is installed and the user has no default yet: a chosen one stays.
+if [[ "$current_dm" == gdm ]] && [[ -f "$niri_session" ]]; then
   af="/var/lib/AccountsService/users/$USER"
-  if ! sudo grep -qs '^Session=niri$' "$af" 2>/dev/null; then
+  if ! sudo grep -Eqs '^X?Session=' "$af"; then
     if sudo test -f "$af"; then
-      sudo sed -i '/^X\?Session=/d' "$af"          # drop any existing default
-      sudo sed -i '/^\[User\]/a Session=niri' "$af" # set niri, keep other keys
+      sudo sed -i '/^\[User\]/a Session=niri' "$af" # add niri, keep other keys
     else
       printf '[User]\nSession=niri\nSystemAccount=false\n' | sudo tee "$af" >/dev/null
     fi
     echo "==> default GDM session → niri (GNOME still selectable at the login gear)"
     followup "GDM defaults to niri at next login; pick GNOME from the gear menu anytime"
   fi
-fi
-
-# /etc/greetd/config.toml is sudo-only, hence this step
-src="$HOME/.config/greetd/config.toml"
-if [[ -f "$src" ]]; then
-  # An existing /etc/greetd/config.toml is copied to the backup folder first; no
-  # copy, no write.
-  athome_backup_copy /etc/greetd/config.toml || { echo "!! could not back up /etc/greetd/config.toml; not replacing it" >&2; exit 1; }
-  sudo install -D -m 0644 "$src" /etc/greetd/config.toml
 fi
 
 # Greeter needs the user in the `greeter` group on some installs

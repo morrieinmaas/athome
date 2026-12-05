@@ -15,9 +15,9 @@ it takes.
 
 On macOS the OS is already there, so skip straight to the README.
 
-Both Linux paths end in the same place: GNOME and GDM as a known-good base,
-with niri and Noctalia installed on top and set as your default session.
-GNOME stays one click away under the gear icon on the login screen.
+Both Linux paths end in the same place: GNOME as a known-good base, with niri
+and Noctalia installed on top and set as your default session. GNOME stays
+selectable on the login screen: Noctalia's greeter on Arch, GDM on Fedora.
 
 ## Fresh Arch install
 
@@ -74,7 +74,8 @@ nmcli device wifi connect "your-ssid" --ask     # or: nmtui-connect
 ### 4. Run athome
 
 Follow the [README's install steps](../README.md#install). When it finishes,
-log out: GDM now starts niri by default.
+reboot: the Noctalia login screen now starts niri by default (GDM stays
+installed but disabled, as a fallback).
 
 ## Fresh Fedora install
 

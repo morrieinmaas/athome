@@ -288,8 +288,8 @@ lightdm kept|dm||lightdm noc|0|only lightdm && [ -z "$(etc)" ]
 ly kept|dm||ly noc|0|only ly && [ -z "$(etc)" ]
 greetd already enabled|dm||greetd noc etcconf|0|only greetd && [ "$(etc)" = mine ]
 existing config backed up|dm||gdm noc etcconf|0|only greetd && grep -rqx mine "$R/home/.local/state/athome/backup"
-greetd enable fails|dm|enable:greetd|gdm noc niri|1|only gdm
-no DM, greetd enable fails|dm|enable:greetd|noc gdmbin|1|only gdm
+greetd enable fails|dm|enable:greetd|gdm noc niri|0|only gdm && noted 'GDM stays the login screen' && af | grep -qx Session=niri
+no DM, greetd enable fails|dm|enable:greetd|noc gdmbin|0|only gdm && noted 'GDM stays the login screen'
 gdm cannot come back|dm|enable:greetd enable:gdm|gdm noc|1|only && noted 'sudo systemctl enable gdm'
 greeter steps fail|dm|systemd-tmpfiles noctalia-greeter-apply-appearance noctalia-greeter|gdm noc niri|0|only greetd && noted 'state dir not created' && noted 'setup failed' && noted 'appearance sync failed'
 existing greeter.toml kept|dm||gdm noc niri toml|0|only greetd && [ "$(toml)" = mine ]

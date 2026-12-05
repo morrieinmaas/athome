@@ -157,11 +157,13 @@ use_greetd() {
   if [[ "$current_dm" == gdm ]]; then sudo systemctl disable gdm; fi
   if ! sudo systemctl enable greetd; then
     if { [[ "$current_dm" == gdm ]] || gdm_installed; } && sudo systemctl enable gdm; then
-      echo "!! could not enable greetd; gdm is the display manager" >&2
-    else
-      echo "!! could not enable greetd, nor gdm: no display manager is enabled" >&2
-      followup "No display manager is enabled; run: sudo systemctl enable gdm (or greetd)"
+      echo "!! could not enable greetd; gdm stays the display manager" >&2
+      followup "greetd could not be enabled; GDM stays the login screen. Retry: sudo systemctl disable gdm && sudo systemctl enable greetd"
+      current_dm=gdm   # so the AccountsService step below runs
+      return 0
     fi
+    echo "!! could not enable greetd, nor gdm: no display manager is enabled" >&2
+    followup "No display manager is enabled; run: sudo systemctl enable gdm (or greetd)"
     exit 1
   fi
   current_dm=greetd

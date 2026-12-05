@@ -262,8 +262,8 @@ Always `mise run diff` before `apply` if you suspect uncaptured live edits.
   helpers live in `home/.chezmoitemplates/` and are pulled in at render time
   (the script must be a `.tmpl`):
   - **follow-up note:** `{{ include ".chezmoitemplates/followup.sh" }}`, then `followup "…"`.
-    An existing `run_once` script keeps its inline copy when switching would
-    rerun it with side effects (run_once_08, run_once_after_20).
+    A script whose rerun has side effects keeps its inline copy, since
+    switching would rerun it (run_onchange_03, run_once_08, run_once_after_20).
   - **backups:** `{{ include ".chezmoitemplates/backup.sh" }}` (`athome_backup`, `athome_backup_copy`)
 
   Each one that needs them carries its *own* small copy of two patterns, by

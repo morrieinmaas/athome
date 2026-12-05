@@ -15,7 +15,13 @@ set -euo pipefail
 # with "USER: unbound variable". Derive it once up front from `id` as a fallback.
 export USER="${USER:-$(id -un)}"
 
-{{ include ".chezmoitemplates/followup.sh" }}
+# Helper: append a manual follow-up note (printed by bootstrap.sh at end).
+followup() {
+  if [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]]; then
+    printf '  • %s\n' "$*" >> "$ATHOME_FOLLOWUP_LOG"
+  fi
+}
+
 zsh_bin="$(command -v zsh || true)"
 if [[ -z "$zsh_bin" ]]; then
   echo "zsh not installed yet; deferring (will retry on next chezmoi apply)"

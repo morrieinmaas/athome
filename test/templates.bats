@@ -189,29 +189,41 @@ gui_names() {
 }
 
 # run_in_root <dm|psr> runs the rendered linux script with its /etc, /usr, /var,
-# /sys and /proc paths moved under $R, and sudo, systemctl, install and the
-# greeter and initramfs tools stubbed on PATH. Every stub logs to $R/calls and
-# fails when its name is in $FAIL; systemctl keeps the enabled units in
-# $R/enabled and fails `enable <unit>` when $FAIL holds enable:<unit>.
+# /sys and /proc paths moved under $R. PATH holds only the stubs and links to a
+# few host basics, so no host DM, greeter or initramfs tool is ever reached.
+# Every stub logs to $R/calls and fails when its name is in $FAIL; systemctl
+# keeps the enabled units in $R/enabled and fails `enable <unit>` when $FAIL
+# holds enable:<unit>.
 run_in_root() {
   export R FAIL
   perl -pe 's#(?<![\w.\$])/(etc|usr|var|sys|proc)/#$ENV{R}/$1/#g' "$TMP/$1.sh" >"$R/script.sh"
-  HOME="$R/home" USER=u ATHOME_FOLLOWUP_LOG="$R/followups" PATH="$R/stubs:$PATH" run bash "$R/script.sh"
+  HOME="$R/home" USER=u ATHOME_FOLLOWUP_LOG="$R/followups" ATHOME_CI="$ci" PATH="$R/stubs:$R/bin" \
+    run "$BASH" "$R/script.sh"
+}
+
+# stub <name>... writes logging stubs; extra lines from stdin are appended.
+stub() {
+  local c body
+  body="$(cat)"
+  for c; do
+    printf '#!/bin/sh\necho "%s $*" >>"$R/calls"\ncase " $FAIL " in *" %s "*) exit 1 ;; esac\n%s\n' "$c" "$c" "$body" >"$R/stubs/$c"
+    chmod +x "$R/stubs/$c"
+  done
 }
 
 # make_root <prepared state words> builds $R for one case.
 make_root() {
-  mkdir -p "$R/stubs" "$R/home/.config/greetd" "$R/etc/systemd/system" "$R/etc/greetd" "$R/etc/modprobe.d" \
-    "$R/proc" "$R/usr/bin" "$R/usr/lib/systemd/system" "$R/usr/share/wayland-sessions" \
+  local c p
+  mkdir -p "$R/stubs" "$R/bin" "$R/home/.config/greetd" "$R/etc/systemd/system" "$R/etc/greetd" \
+    "$R/etc/modprobe.d" "$R/proc" "$R/usr/bin" "$R/usr/lib/systemd/system" "$R/usr/share/wayland-sessions" \
     "$R/var/lib/noctalia-greeter" "$R/var/lib/AccountsService/users"
-  for c in sudo install systemd-tmpfiles noctalia-greeter-apply-appearance noctalia-greeter mkinitcpio; do
-    printf '#!/bin/sh\necho "%s $*" >>"$R/calls"\ncase " $FAIL " in *" %s "*) exit 1 ;; esac\n' "$c" "$c" >"$R/stubs/$c"
-  done
-  echo 'exec "$@"' >>"$R/stubs/sudo"
-  echo 'mkdir -p "$(dirname "$5")" && cat "$4" >"$5"' >>"$R/stubs/install"
-  cat >"$R/stubs/systemctl" <<'SH'
-#!/bin/sh
-echo "systemctl $*" >>"$R/calls"
+  for c in basename cat cp date dirname grep mkdir mv readlink sed tee test; do ln -s "$(type -P "$c")" "$R/bin/$c"; done
+  stub systemd-tmpfiles noctalia-greeter-apply-appearance noctalia-greeter usermod </dev/null
+  echo 'exit 2' | stub getent
+  echo 'echo u' | stub id
+  echo 'exec "$@"' | stub sudo
+  echo 'mkdir -p "$(dirname "$5")" && cat "$4" >"$5"' | stub install
+  stub systemctl <<'SH'
 for unit; do :; done
 case "$1" in
   is-enabled) grep -qx "$unit" "$R/enabled" && echo enabled ;;
@@ -220,7 +232,6 @@ case "$1" in
   *) exit 1 ;;
 esac
 SH
-  chmod +x "$R"/stubs/*
   touch "$R/enabled"
   echo quiet >"$R/proc/cmdline"
   for p in "$@"; do
@@ -228,23 +239,21 @@ SH
       gdm | sddm | lightdm | ly | greetd)
         echo "$p" >"$R/enabled"
         ln -s "/usr/lib/systemd/system/$p.service" "$R/etc/systemd/system/display-manager.service" ;;
-      noc)
-        printf '#!/bin/sh\n' >"$R/usr/bin/noctalia-greeter-session"
-        chmod +x "$R/usr/bin/noctalia-greeter-session"
-        printf 'command = "%s"\n' "$R/usr/bin/noctalia-greeter-session" >"$R/home/.config/greetd/config.toml" ;;
-      tui)
-        printf '#!/bin/sh\n' >"$R/stubs/tuigreet" && chmod +x "$R/stubs/tuigreet"
-        echo 'command = "tuigreet --remember"' >"$R/home/.config/greetd/config.toml" ;;
-      nobin) printf 'command = "%s"\n' "$R/usr/bin/noctalia-greeter-session" >"$R/home/.config/greetd/config.toml" ;;
-      gdmunit) touch "$R/usr/lib/systemd/system/gdm.service" ;;
+      noc | nobin)
+        printf 'command = "%s"\n' "$R/usr/bin/noctalia-greeter-session" >"$R/home/.config/greetd/config.toml"
+        [ "$p" = nobin ] || { touch "$R/usr/bin/noctalia-greeter-session" && chmod +x "$R/usr/bin/noctalia-greeter-session"; } ;;
+      tui) stub tuigreet </dev/null && echo 'command = "tuigreet --remember"' >"$R/home/.config/greetd/config.toml" ;;
+      gdmbin) stub gdm </dev/null ;;
+      mkinit | dracut) stub "${p/mkinit/mkinitcpio}" </dev/null ;;
       niri) printf '[Desktop Entry]\nName=Niri\n' >"$R/usr/share/wayland-sessions/niri.desktop" ;;
       toml) echo mine >"$R/var/lib/noctalia-greeter/greeter.toml" ;;
       etcconf) echo mine >"$R/etc/greetd/config.toml" ;;
-      session) printf '[User]\nSession=gnome\n' >"$R/var/lib/AccountsService/users/u" ;;
+      session | xsession) printf '[User]\n%s=gnome\n' "$([ "$p" = session ] && echo Session || echo XSession)" >"$R/var/lib/AccountsService/users/u" ;;
       i915) mkdir -p "$R/sys/module/i915" ;;
       cmdline) echo 'quiet i915.enable_psr=1' >"$R/proc/cmdline" ;;
       commented) echo '# options i915 enable_psr=1' >"$R/etc/modprobe.d/old.conf" ;;
       conf) echo mine >"$R/etc/modprobe.d/athome-i915.conf" ;;
+      ci) ci=1 ;;
     esac
   done
 }
@@ -252,8 +261,9 @@ SH
 @test "niri and i915 scripts: display manager switch and PSR drop-in against a stubbed root" {
   render personal .chezmoiscripts/run_once_11-setup-niri-noctalia.sh.tmpl linux >"$TMP/dm.sh"
   render personal .chezmoiscripts/run_once_28-disable-i915-psr.sh.tmpl linux >"$TMP/psr.sh"
-  on() { grep -qx "$1" "$R/enabled"; }
   only() { [ "$(xargs <"$R/enabled")" = "$*" ]; }
+  called() { grep -q "$1" "$R/calls"; }
+  noted() { grep -q "$1" "$R/followups"; }
   etc() { cat "$R/etc/greetd/config.toml" 2>/dev/null; }
   toml() { cat "$R/var/lib/noctalia-greeter/greeter.toml" 2>/dev/null; }
   conf() { cat "$R/etc/modprobe.d/athome-i915.conf" 2>/dev/null; }
@@ -261,37 +271,42 @@ SH
   n=0
   # case | script | failing stubs | prepared state | exit | check
   while IFS='|' read -r name script FAIL prep code check; do
-    n=$((n + 1)) R="$TMP/root-$n"
+    n=$((n + 1)) R="$TMP/root-$n" ci=""
     # shellcheck disable=SC2086 # prep is a word list
     make_root $prep
     run_in_root "$script"
-    if [ "$status" -ne "$code" ] || ! eval "$check" || grep -Eq 'enable --now (greetd|gdm)' "$R/calls" 2>/dev/null; then
+    if [ "$status" -ne "$code" ] || ! eval "$check" || grep -Eqs 'enable --now (greetd|gdm)' "$R/calls"; then
       echo "case '$name': exit $status, output: $output" >&2
       return 1
     fi
   done <<'CASES'
-gdm to noctalia|dm||gdm noc niri|0|only greetd && toml | grep -qx 'default = "Niri"' && etc | grep -q noctalia-greeter-session
-no DM to noctalia|dm||noc niri|0|only greetd
+gdm to noctalia|dm||gdm noc niri|0|only greetd && toml | grep -qx 'default = "Niri"' && etc | grep -q noctalia-greeter-session && called 'noctalia-greeter passwordless-sync enable u' && called 'systemd-tmpfiles --create noctalia-greeter.conf' && called 'apply-appearance --setup-system'
+no DM to noctalia|dm||noc niri gdmbin|0|only greetd
 sddm kept|dm||sddm noc niri|0|only sddm && [ -z "$(etc)" ]
 lightdm kept|dm||lightdm noc|0|only lightdm && [ -z "$(etc)" ]
 ly kept|dm||ly noc|0|only ly && [ -z "$(etc)" ]
 greetd already enabled|dm||greetd noc etcconf|0|only greetd && [ "$(etc)" = mine ]
 existing config backed up|dm||gdm noc etcconf|0|only greetd && grep -rqx mine "$R/home/.local/state/athome/backup"
 greetd enable fails|dm|enable:greetd|gdm noc niri|1|only gdm
-greeter steps fail|dm|systemd-tmpfiles noctalia-greeter-apply-appearance noctalia-greeter|gdm noc niri|0|only greetd && [ "$(grep -c . "$R/followups")" -ge 3 ]
+gdm cannot come back|dm|enable:greetd enable:gdm|gdm noc|1|only && noted 'sudo systemctl enable gdm'
+greeter steps fail|dm|systemd-tmpfiles noctalia-greeter-apply-appearance noctalia-greeter|gdm noc niri|0|only greetd && noted 'state dir not created' && noted 'setup failed' && noted 'appearance sync failed'
 existing greeter.toml kept|dm||gdm noc niri toml|0|only greetd && [ "$(toml)" = mine ]
 niri.desktop missing|dm||noc|0|only greetd && [ -z "$(toml)" ]
 Fedora keeps gdm|dm||gdm tui|0|only gdm && [ -z "$(etc)" ]
-no DM to tuigreet|dm||tui|0|only greetd && etc | grep -q tuigreet
-no greeter, no DM: gdm|dm||nobin gdmunit niri|0|only gdm && af | grep -qx Session=niri
-no greeter, no DM, no gdm|dm||nobin|0|only && grep -q 'No graphical login' "$R/followups"
+no DM, gdm installed, goes to gdm|dm||tui gdmbin niri|0|only gdm && [ -z "$(etc)" ] && af | grep -qx Session=niri
+no DM, no gdm, goes to tuigreet|dm||tui|0|only greetd && etc | grep -q tuigreet
+no greeter, no DM, no gdm|dm||nobin|0|only && noted 'No graphical login'
 no greeter, gdm kept|dm||gdm nobin|0|only gdm
-gdm keeps the user's session|dm||nobin gdmunit niri session|0|only gdm && ! af | grep -q Session=niri
-i915 fresh|psr||i915|0|grep -qx 'options i915 enable_psr=0' "$R/etc/modprobe.d/athome-i915.conf" && grep -q 'mkinitcpio -P' "$R/calls"
-i915 not loaded|psr|||0|[ -z "$(conf)" ]
-enable_psr already set|psr||i915 cmdline|0|[ -z "$(conf)" ] && ! grep -qs mkinitcpio "$R/calls"
-commented enable_psr|psr||i915 commented|0|grep -q 'enable_psr=0' "$R/etc/modprobe.d/athome-i915.conf"
-existing athome-i915.conf kept|psr||i915 conf|0|[ "$(conf)" = mine ]
+gdm keeps the user's session|dm||nobin gdmbin niri session|0|only gdm && ! af | grep -q Session=niri
+gdm keeps the user's xsession|dm||nobin gdmbin niri xsession|0|only gdm && ! af | grep -q Session=niri
+i915 fresh|psr||i915 mkinit dracut|0|grep -qx 'options i915 enable_psr=0' "$R/etc/modprobe.d/athome-i915.conf" && called 'mkinitcpio -P' && ! called dracut
+dracut only|psr||i915 dracut|0|[ -n "$(conf)" ] && called 'dracut -f'
+mkinitcpio fails|psr|mkinitcpio|i915 mkinit|0|[ -n "$(conf)" ] && noted 'initramfs rebuild failed'
+ATHOME_CI set|psr||i915 mkinit ci|0|[ -z "$(conf)" ] && [ ! -e "$R/calls" ]
+i915 not loaded|psr||mkinit|0|[ -z "$(conf)" ]
+enable_psr already set|psr||i915 mkinit cmdline|0|[ -z "$(conf)" ] && ! grep -qs mkinitcpio "$R/calls"
+commented enable_psr|psr||i915 mkinit commented|0|grep -q 'enable_psr=0' "$R/etc/modprobe.d/athome-i915.conf"
+existing athome-i915.conf kept|psr||i915 mkinit conf|0|[ "$(conf)" = mine ]
 CASES
 }
 

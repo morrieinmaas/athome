@@ -121,6 +121,7 @@ greetd_src="$HOME/.config/greetd/config.toml"
 greeter=""
 [[ ! -f "$greetd_src" ]] || greeter="$(sed -n '/^command = "/{s/^command = "\([^ "]*\).*/\1/p;q;}' "$greetd_src")"
 greeter_ok() { [[ -n "$greeter" && -x "$(command -v "$greeter")" ]]; }
+gdm_installed() { command -v gdm >/dev/null 2>&1 || [[ -f /usr/lib/systemd/system/gdm.service ]]; }
 is_noctalia() { [[ "${greeter##*/}" == noctalia-greeter-session ]]; }
 
 # noctalia-greeter's own setup. Every step is non-fatal: the login still works
@@ -144,7 +145,7 @@ setup_noctalia_greeter() {
 
 # use_greetd backs up and installs /etc/greetd/config.toml, sets up
 # noctalia-greeter, and swaps the DM. systemd refuses a second display-manager
-# alias, so gdm goes first; a failed greetd enable puts gdm back. No --now:
+# alias, so gdm goes first; a failed greetd enable falls back to gdm. No --now:
 # starting greetd would kill the running session.
 use_greetd() {
   echo "==> login screen: greetd + $greeter"
@@ -155,10 +156,11 @@ use_greetd() {
   if is_noctalia; then setup_noctalia_greeter; fi
   if [[ "$current_dm" == gdm ]]; then sudo systemctl disable gdm; fi
   if ! sudo systemctl enable greetd; then
-    echo "!! could not enable greetd; keeping ${current_dm:-no display manager}" >&2
-    if [[ "$current_dm" == gdm ]] && ! sudo systemctl enable gdm; then
-      echo "!! could not re-enable gdm either: no display manager is enabled" >&2
-      followup "No display manager is enabled; run: sudo systemctl enable gdm"
+    if { [[ "$current_dm" == gdm ]] || gdm_installed; } && sudo systemctl enable gdm; then
+      echo "!! could not enable greetd; gdm is the display manager" >&2
+    else
+      echo "!! could not enable greetd, nor gdm: no display manager is enabled" >&2
+      followup "No display manager is enabled; run: sudo systemctl enable gdm (or greetd)"
     fi
     exit 1
   fi
@@ -170,7 +172,7 @@ if greeter_ok && is_noctalia && [[ -z "$current_dm" || "$current_dm" == gdm ]]; 
   use_greetd
 elif [[ -n "$current_dm" ]]; then
   echo "✓ display manager already configured: $current_dm, leaving it alone"
-elif command -v gdm >/dev/null 2>&1 || [[ -f /usr/lib/systemd/system/gdm.service ]]; then
+elif gdm_installed; then
   echo "==> no display manager configured, enabling gdm"
   sudo systemctl enable gdm
   current_dm=gdm   # so the AccountsService step below runs on this same pass

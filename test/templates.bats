@@ -251,6 +251,7 @@ SH
       session | xsession) printf '[User]\n%s=gnome\n' "$([ "$p" = session ] && echo Session || echo XSession)" >"$R/var/lib/AccountsService/users/u" ;;
       i915) mkdir -p "$R/sys/module/i915" ;;
       cmdline) echo 'quiet i915.enable_psr=1' >"$R/proc/cmdline" ;;
+      psr2) echo 'quiet i915.enable_psr2_sel_fetch=0' >"$R/proc/cmdline" ;;
       commented) echo '# options i915 enable_psr=1' >"$R/etc/modprobe.d/old.conf" ;;
       conf) echo mine >"$R/etc/modprobe.d/athome-i915.conf" ;;
       ci) ci=1 ;;
@@ -288,6 +289,7 @@ ly kept|dm||ly noc|0|only ly && [ -z "$(etc)" ]
 greetd already enabled|dm||greetd noc etcconf|0|only greetd && [ "$(etc)" = mine ]
 existing config backed up|dm||gdm noc etcconf|0|only greetd && grep -rqx mine "$R/home/.local/state/athome/backup"
 greetd enable fails|dm|enable:greetd|gdm noc niri|1|only gdm
+no DM, greetd enable fails|dm|enable:greetd|noc gdmbin|1|only gdm
 gdm cannot come back|dm|enable:greetd enable:gdm|gdm noc|1|only && noted 'sudo systemctl enable gdm'
 greeter steps fail|dm|systemd-tmpfiles noctalia-greeter-apply-appearance noctalia-greeter|gdm noc niri|0|only greetd && noted 'state dir not created' && noted 'setup failed' && noted 'appearance sync failed'
 existing greeter.toml kept|dm||gdm noc niri toml|0|only greetd && [ "$(toml)" = mine ]
@@ -305,6 +307,7 @@ mkinitcpio fails|psr|mkinitcpio|i915 mkinit|0|[ -n "$(conf)" ] && noted 'initram
 ATHOME_CI set|psr||i915 mkinit ci|0|[ -z "$(conf)" ] && [ ! -e "$R/calls" ]
 i915 not loaded|psr||mkinit|0|[ -z "$(conf)" ]
 enable_psr already set|psr||i915 mkinit cmdline|0|[ -z "$(conf)" ] && ! grep -qs mkinitcpio "$R/calls"
+psr2_sel_fetch is not enable_psr|psr||i915 mkinit psr2|0|grep -q 'enable_psr=0' "$R/etc/modprobe.d/athome-i915.conf"
 commented enable_psr|psr||i915 mkinit commented|0|grep -q 'enable_psr=0' "$R/etc/modprobe.d/athome-i915.conf"
 existing athome-i915.conf kept|psr||i915 mkinit conf|0|[ "$(conf)" = mine ]
 CASES

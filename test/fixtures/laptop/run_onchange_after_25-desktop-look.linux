@@ -2,7 +2,7 @@
 # Desktop look for niri + Noctalia (GNOME picks the same settings up): icon and
 # cursor themes, plus a one-time clean-up of the Noctalia theme athome used to
 # ship. Re-runs when the Noctalia defaults change:
-# noctalia defaults hash = 6f5ba348a814e1bd225fc26e1a67f1af5ff00beb4e801da1d9cfab42c4cf1f81
+# noctalia defaults hash = b65514684c2717bac252b38acc0961ec2d0cb3d8dbe3d44ea76858db3441c955
 set -euo pipefail
 
 if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping headless setup ($(basename "$0"))"; exit 0; fi

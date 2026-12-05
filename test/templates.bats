@@ -151,10 +151,49 @@ gui_names() {
   for f in run_once_09-setup-caps-to-ctrl run_once_11-setup-niri-noctalia \
     run_once_15-setup-wifi-backend run_once_after_20-setup-zen \
     run_once_after_23-enable-gpaste run_onchange_after_24-enable-canopy-tmux-service \
-    run_onchange_after_25-desktop-look; do
+    run_onchange_after_25-desktop-look run_once_28-disable-i915-psr; do
     [ -z "$(render remote ".chezmoiscripts/$f.sh.tmpl" linux | tr -d '[:space:]')" ]
     [ -n "$(render personal ".chezmoiscripts/$f.sh.tmpl" linux | tr -d '[:space:]')" ]
   done
+}
+
+@test "greetd config: noctalia-greeter-session on Arch and Arch-likes, tuigreet elsewhere" {
+  # render_greetd <os-release id> <os-release id_like> pins `.chezmoi.osRelease`.
+  render_greetd() {
+    perl -pe "s/\(dig \"osRelease\" \"id\" \"\" \.chezmoi\)/\"$1\"/; s/\(dig \"osRelease\" \"idLike\" \"\" \.chezmoi\)/\"$2\"/" \
+      "$ROOT/home/dot_config/greetd/config.toml.tmpl" |
+      chezmoi --source "$ROOT/home" --config "$TMP/personal.toml" execute-template
+  }
+  for distro in "arch " "endeavouros arch"; do
+    out="$(render_greetd $distro)"
+    [[ "$out" == *'command = "/usr/bin/noctalia-greeter-session"'* ]]
+    [[ "$out" != *tuigreet* ]]
+  done
+  out="$(render_greetd fedora "")"
+  [[ "$out" == *'command = "tuigreet --remember --remember-session'* ]]
+  [[ "$out" != *noctalia-greeter-session* ]]
+  # both keep the vt and the greeter user
+  [[ "$out" == *'vt = 1'* && "$out" == *'user = "greeter"'* ]]
+}
+
+@test "niri and i915 scripts: shellcheck clean on linux; PSR fix is linux laptops only and never overwrites" {
+  for f in run_once_11-setup-niri-noctalia run_once_28-disable-i915-psr; do
+    render personal ".chezmoiscripts/$f.sh.tmpl" linux >"$TMP/$f.sh"
+    bash -n "$TMP/$f.sh"
+    shellcheck -S warning "$TMP/$f.sh" 2>/dev/null || ! command -v shellcheck >/dev/null
+  done
+  grep -q 'noctalia-greeter-session' "$TMP/run_once_11-setup-niri-noctalia.sh"
+  grep -q '! sudo test -e "$greeter_toml"' "$TMP/run_once_11-setup-niri-noctalia.sh"
+  if grep -q "enable --now greetd" "$TMP/run_once_11-setup-niri-noctalia.sh"; then return 1; fi
+  psr="$TMP/run_once_28-disable-i915-psr.sh"
+  grep -q 'options i915 enable_psr=0' "$psr"
+  grep -q '\[\[ -e "$conf" \]\] || grep -qs enable_psr /proc/cmdline /etc/modprobe.d/\*' "$psr"
+  grep -q 'mkinitcpio -P' "$psr"
+  grep -q 'dracut -f' "$psr"
+  [ -z "$(render personal .chezmoiscripts/run_once_28-disable-i915-psr.sh.tmpl darwin | tr -d '[:space:]')" ]
+  ATHOME_CI=1 run bash "$psr"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ATHOME_CI: skipping"* ]]
 }
 
 @test "remote-box script: remote linux only, shellcheck clean, sshd -t guards the drop-in" {
@@ -398,7 +437,7 @@ render_with_keys() {
   for f in run_once_08-setup-vpn-client run_once_09-setup-caps-to-ctrl run_once_11-setup-niri-noctalia \
     run_once_15-setup-wifi-backend run_once_after_20-setup-zen run_once_after_23-enable-gpaste \
     run_onchange_02-install-packages run_onchange_after_24-enable-canopy-tmux-service \
-    run_onchange_after_25-desktop-look; do
+    run_onchange_after_25-desktop-look run_once_28-disable-i915-psr; do
     for t in personal work; do
       for os in linux darwin; do
         render "$t" ".chezmoiscripts/$f.sh.tmpl" "$os" | perl -ne 'print unless /^#   packages\.yaml hash = /' >"$TMP/out"

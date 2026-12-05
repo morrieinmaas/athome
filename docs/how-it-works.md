@@ -149,6 +149,11 @@ takes an explicit `SKIP_GIT_HOOKS=1 git commit`.
 
 GNOME and GDM come from the OS install. athome adds:
 
+- **The login screen:** on Arch, greetd with `noctalia-greeter`, so login
+  looks like Noctalia's lock screen. niri is the default session and GNOME
+  is in its session picker. GDM stays installed but disabled as a fallback.
+  On Fedora, GDM with niri as the default.
+
 - **niri**, a scrolling tiling Wayland compositor, set as your default session
   ([config](../home/.chezmoitemplates/niri/config.kdl)).
 - **Noctalia**, the shell running inside niri: bar, launcher, notifications,

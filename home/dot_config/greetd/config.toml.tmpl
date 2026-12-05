@@ -1,0 +1,19 @@
+# Copied to /etc/greetd/config.toml by run_once_11-setup-niri-noctalia.sh.tmpl
+[terminal]
+vt = 1
+
+[default_session]
+{{- if regexMatch "\\barch\\b" (cat (dig "osRelease" "id" "" .chezmoi) (dig "osRelease" "idLike" "" .chezmoi)) }}
+# noctalia-greeter: the login screen in the Noctalia look, matching the lock
+# screen. greetd must start the session wrapper, never the noctalia-greeter
+# client. Sessions come from /usr/share/wayland-sessions and xsessions, so GNOME
+# is in the picker; the niri default is set in /var/lib/noctalia-greeter/greeter.toml.
+command = "/usr/bin/noctalia-greeter-session"
+{{- else }}
+# tuigreet lists the sessions in /usr/share/wayland-sessions/ (niri,
+# gnome-wayland) and /usr/share/xsessions/ (gnome-xorg). --remember-session
+# starts the last picked one, so after picking niri once you boot into niri and
+# GNOME stays one tab+enter away.
+command = "tuigreet --remember --remember-session --time --asterisks"
+{{- end }}
+user = "greeter"

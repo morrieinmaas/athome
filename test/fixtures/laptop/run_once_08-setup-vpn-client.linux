@@ -14,15 +14,6 @@ set -euo pipefail
 # skip cleanly so the e2e exercises the rest of the bootstrap. See test/e2e/.
 if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping headless setup ($(basename "$0"))"; exit 0; fi
 
-# shellcheck shell=bash
-# Helper: append a manual follow-up note (printed by bootstrap.sh at end).
-followup() {
-  if [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]]; then
-    printf '  • %s\n' "$*" >> "$ATHOME_FOLLOWUP_LOG"
-  fi
-}
-
-
 # ── Linux ───────────────────────────────────────────────────────────────────
 # netbird is installed by run_onchange_02 (packages.yaml): AUR on Arch, COPR/dnf
 # on Fedora. The Arch AUR package ships a TEMPLATED unit `netbird@.service` (so
@@ -73,7 +64,7 @@ else
   # this is the second half of the same fix, on the consuming side.
   msg="nordvpn CLI not installed — run_onchange_02 should have (Arch: nordvpn-bin + nordvpn-gui-bin via yay; Fedora: nordvpn + nordvpn-gui from the upstream repo). Re-run \`mise run apply\` and read the 'packages that did NOT install' line."
   echo "!! $msg" >&2
-  followup "$msg"
+  [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]] && printf '  • %s\n' "$msg" >> "$ATHOME_FOLLOWUP_LOG"
 fi
 
 cat <<'EOF'

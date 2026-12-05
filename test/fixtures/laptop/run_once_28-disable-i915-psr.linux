@@ -2,7 +2,7 @@
 # Intel i915 laptops: switch off panel self refresh (PSR), which freezes the
 # panel on the login and lock screen after resume from hibernate on Whiskey Lake
 # ThinkPads (T490s). Skipped when the module is absent or enable_psr is already
-# set on the kernel command line or in any modprobe.d file.
+# set on the kernel command line or in an uncommented modprobe.d line.
 set -euo pipefail
 
 # Headless CI/e2e (ATHOME_CI=1): systemd, GUI and hardware are absent;
@@ -11,6 +11,7 @@ if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping headless setup ($(bas
 
 # shellcheck shell=bash
 # Helper: append a manual follow-up note (printed by bootstrap.sh at end).
+# A run_once script keeps an inline copy when switching would rerun it with side effects.
 followup() {
   if [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]]; then
     printf '  • %s\n' "$*" >> "$ATHOME_FOLLOWUP_LOG"
@@ -19,7 +20,7 @@ followup() {
 
 conf=/etc/modprobe.d/athome-i915.conf
 [[ -d /sys/module/i915 ]] || exit 0
-if [[ -e "$conf" ]] || grep -qs enable_psr /proc/cmdline /etc/modprobe.d/*; then
+if [[ -e "$conf" ]] || grep -Eqs '^[^#]*enable_psr' /proc/cmdline /etc/modprobe.d/*; then
   echo "✓ i915 enable_psr already set, leaving it alone"
   exit 0
 fi

@@ -14,6 +14,15 @@ set -euo pipefail
 # skip cleanly so the e2e exercises the rest of the bootstrap. See test/e2e/.
 if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping headless setup ($(basename "$0"))"; exit 0; fi
 
+# shellcheck shell=bash
+# Helper: append a manual follow-up note (printed by bootstrap.sh at end).
+followup() {
+  if [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]]; then
+    printf '  • %s\n' "$*" >> "$ATHOME_FOLLOWUP_LOG"
+  fi
+}
+
+
 # ── macOS ───────────────────────────────────────────────────────────────────
 # NetBird ships from the netbirdio/tap (not Homebrew core). nanobrew supports
 # third-party taps via `nb install owner/tap/formula`, so install through nb

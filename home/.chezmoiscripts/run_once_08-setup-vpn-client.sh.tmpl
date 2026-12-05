@@ -14,6 +14,7 @@ set -euo pipefail
 # skip cleanly so the e2e exercises the rest of the bootstrap. See test/e2e/.
 if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping headless setup ($(basename "$0"))"; exit 0; fi
 
+{{ include ".chezmoitemplates/followup.sh" }}
 {{- $mesh := dig "mesh_provider" "netbird" . -}}
 {{- /* A remote box always runs NetBird; the laptop's meshProvider (meshnet is NordVPN) does not apply to it. */ -}}
 {{- if eq .machineType "remote" }}{{ $mesh = "netbird" }}{{ end }}
@@ -120,7 +121,7 @@ else
   # this is the second half of the same fix, on the consuming side.
   msg="nordvpn CLI not installed — run_onchange_02 should have (Arch: nordvpn-bin + nordvpn-gui-bin via yay; Fedora: nordvpn + nordvpn-gui from the upstream repo). Re-run \`mise run apply\` and read the 'packages that did NOT install' line."
   echo "!! $msg" >&2
-  [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]] && printf '  • %s\n' "$msg" >> "$ATHOME_FOLLOWUP_LOG"
+  followup "$msg"
 fi
 {{- end }}
 {{- end }}

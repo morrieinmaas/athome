@@ -176,24 +176,85 @@ gui_names() {
   [[ "$out" == *'vt = 1'* && "$out" == *'user = "greeter"'* ]]
 }
 
-@test "niri and i915 scripts: shellcheck clean on linux; PSR fix is linux laptops only and never overwrites" {
+@test "niri and i915 scripts: rendered for linux they are shellcheck clean; the PSR fix renders empty on macOS" {
+  [ -z "$(render personal .chezmoiscripts/run_once_28-disable-i915-psr.sh.tmpl darwin | tr -d '[:space:]')" ]
+  if ! command -v shellcheck >/dev/null; then
+    [ -z "${CI:-}" ] || { echo "shellcheck is required in CI" >&2; return 1; }
+    skip "shellcheck not installed"
+  fi
   for f in run_once_11-setup-niri-noctalia run_once_28-disable-i915-psr; do
     render personal ".chezmoiscripts/$f.sh.tmpl" linux >"$TMP/$f.sh"
-    bash -n "$TMP/$f.sh"
-    shellcheck -S warning "$TMP/$f.sh" 2>/dev/null || ! command -v shellcheck >/dev/null
+    shellcheck -S warning "$TMP/$f.sh"
   done
-  grep -q 'noctalia-greeter-session' "$TMP/run_once_11-setup-niri-noctalia.sh"
-  grep -q '! sudo test -e "$greeter_toml"' "$TMP/run_once_11-setup-niri-noctalia.sh"
-  if grep -q "enable --now greetd" "$TMP/run_once_11-setup-niri-noctalia.sh"; then return 1; fi
-  psr="$TMP/run_once_28-disable-i915-psr.sh"
-  grep -q 'options i915 enable_psr=0' "$psr"
-  grep -q '\[\[ -e "$conf" \]\] || grep -qs enable_psr /proc/cmdline /etc/modprobe.d/\*' "$psr"
-  grep -q 'mkinitcpio -P' "$psr"
-  grep -q 'dracut -f' "$psr"
-  [ -z "$(render personal .chezmoiscripts/run_once_28-disable-i915-psr.sh.tmpl darwin | tr -d '[:space:]')" ]
-  ATHOME_CI=1 run bash "$psr"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"ATHOME_CI: skipping"* ]]
+}
+
+# run_in_root <dm|psr> runs the rendered linux script with its /etc, /usr, /var,
+# /sys and /proc paths moved under $R, and sudo, systemctl and the greeter and
+# initramfs tools stubbed on PATH. The systemctl stub keeps the enabled units in
+# $R/enabled and fails to enable $FAIL_ENABLE; every stub logs to $R/calls.
+run_in_root() {
+  export R FAIL_ENABLE
+  perl -pe 's#(?<![\w.\$])/(etc|usr|var|sys|proc)/#$ENV{R}/$1/#g' "$TMP/$1.sh" >"$R/script.sh"
+  HOME="$R/home" USER=u ATHOME_FOLLOWUP_LOG="$R/followups" PATH="$R/stubs:$PATH" run bash "$R/script.sh"
+}
+
+@test "niri and i915 scripts: display manager switch and PSR drop-in against a stubbed root" {
+  render personal .chezmoiscripts/run_once_11-setup-niri-noctalia.sh.tmpl linux >"$TMP/dm.sh"
+  render personal .chezmoiscripts/run_once_28-disable-i915-psr.sh.tmpl linux >"$TMP/psr.sh"
+  on() { grep -qx "$1" "$R/enabled"; }
+  toml() { cat "$R/var/lib/noctalia-greeter/greeter.toml" 2>/dev/null; }
+  conf() { cat "$R/etc/modprobe.d/athome-i915.conf" 2>/dev/null; }
+  # case | script | active DM | unit whose enable fails | prepared state | exit | check
+  while IFS='|' read -r name script dm FAIL_ENABLE prep code check; do
+    R="$TMP/root-${name// /-}"
+    mkdir -p "$R/stubs" "$R/home" "$R/etc/systemd/system" "$R/etc/modprobe.d" "$R/proc" \
+      "$R/usr/bin" "$R/usr/share/wayland-sessions" "$R/var/lib/noctalia-greeter"
+    for c in sudo systemd-tmpfiles noctalia-greeter-apply-appearance noctalia-greeter mkinitcpio; do
+      printf '#!/bin/sh\necho "%s $*" >>"$R/calls"\n' "$c" >"$R/stubs/$c"
+    done
+    echo 'exec "$@"' >>"$R/stubs/sudo"
+    cat >"$R/stubs/systemctl" <<'SH'
+#!/bin/sh
+echo "systemctl $*" >>"$R/calls"
+for unit; do :; done
+case "$1" in
+  is-enabled) grep -qx "$unit" "$R/enabled" && echo enabled ;;
+  enable) [ "$unit" != "$FAIL_ENABLE" ] && echo "$unit" >>"$R/enabled" ;;
+  disable) grep -vx "$unit" "$R/enabled" >"$R/e"; mv "$R/e" "$R/enabled" ;;
+esac
+SH
+    chmod +x "$R"/stubs/*
+    touch "$R/enabled" "$R/usr/bin/noctalia-greeter-session"
+    chmod +x "$R/usr/bin/noctalia-greeter-session"
+    echo quiet >"$R/proc/cmdline"
+    if [ -n "$dm" ]; then
+      echo "$dm" >"$R/enabled"
+      ln -s "/usr/lib/systemd/system/$dm.service" "$R/etc/systemd/system/display-manager.service"
+    fi
+    for p in $prep; do
+      case "$p" in
+        niri) printf '[Desktop Entry]\nName=Niri\n' >"$R/usr/share/wayland-sessions/niri.desktop" ;;
+        toml) echo mine >"$R/var/lib/noctalia-greeter/greeter.toml" ;;
+        i915) mkdir -p "$R/sys/module/i915" ;;
+        cmdline) echo 'quiet i915.enable_psr=1' >"$R/proc/cmdline" ;;
+        conf) echo mine >"$R/etc/modprobe.d/athome-i915.conf" ;;
+      esac
+    done
+    run_in_root "$script"
+    if [ "$status" -ne "$code" ] || ! eval "$check"; then
+      echo "case '$name': exit $status, output: $output" >&2
+      return 1
+    fi
+  done <<'CASES'
+gdm active|dm|gdm||niri|0|on greetd && ! on gdm && toml | grep -qx 'default = "Niri"'
+sddm active|dm|sddm||niri|0|on sddm && ! on greetd && ! grep -q 'enable greetd' "$R/calls"
+greetd enable fails|dm|gdm|greetd|niri|1|on gdm && ! on greetd
+existing greeter.toml kept|dm|gdm||niri toml|0|on greetd && [ "$(toml)" = mine ]
+niri.desktop missing|dm||||0|on greetd && [ -z "$(toml)" ]
+i915 fresh|psr|||i915|0|grep -q 'options i915 enable_psr=0' "$R/etc/modprobe.d/athome-i915.conf" && grep -q 'mkinitcpio -P' "$R/calls"
+enable_psr already set|psr|||i915 cmdline|0|[ -z "$(conf)" ] && ! grep -q mkinitcpio "$R/calls" 2>/dev/null
+existing athome-i915.conf kept|psr|||i915 conf|0|[ "$(conf)" = mine ]
+CASES
 }
 
 @test "remote-box script: remote linux only, shellcheck clean, sshd -t guards the drop-in" {

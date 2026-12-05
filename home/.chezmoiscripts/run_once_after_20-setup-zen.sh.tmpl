@@ -18,6 +18,7 @@ backup_policies() { athome_backup_copy "$dist/policies.json"; }
 # skip cleanly so the e2e exercises the rest of the bootstrap. See test/e2e/.
 if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping headless setup ($(basename "$0"))"; exit 0; fi
 
+{{ include ".chezmoitemplates/followup.sh" }}
 # Extension policy — keyed by each add-on's extension ID, pointing at the AMO
 # "latest" endpoint. These are the four from the reference profile: 1Password,
 # uBlock Origin, Privacy Badger, Simple Modify Headers.
@@ -62,7 +63,7 @@ if backup_policies && mkdir -p "$dist" 2>/dev/null && printf '%s\n' "$POLICIES" 
   echo "==> wrote Zen extension policy → $dist/policies.json (installed on next launch)"
 else
   echo "   ! couldn't write Zen policy into /Applications/Zen.app (macOS bundle protection) — skipping (optional)."
-  [[ -n "${ATHOME_FOLLOWUP_LOG:-}" ]] && printf '  • %s\n' "Zen: couldn't write policies.json into /Applications/Zen.app (macOS protects app bundles). Optional auto-install of the extension policy was skipped." >> "$ATHOME_FOLLOWUP_LOG"
+  followup "Zen: couldn't write policies.json into /Applications/Zen.app (macOS protects app bundles). Optional auto-install of the extension policy was skipped."
 fi
 
 if command -v defaultbrowser >/dev/null 2>&1; then

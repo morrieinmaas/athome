@@ -23,10 +23,14 @@ if ! command -v grofe >/dev/null 2>&1; then
   followup "grofe skill: grofe not found; run chezmoi apply again once it is installed (pin {{ .pins.grofe }})"
   exit 0
 fi
-if ! grofe agent setup --status 2>&1 | grep -q 'skill:'; then
-  followup "grofe skill: grofe $(grofe -V 2>/dev/null) has no --skill; the pin is {{ .pins.grofe }}, update grofe"
-  exit 0
-fi
+st="$(grofe agent setup --status 2>&1)" || true
+case "${st}" in
+  *"skill:"*) ;;
+  *)
+    followup "grofe skill: grofe $(grofe -V 2>/dev/null) has no --skill; the pin is {{ .pins.grofe }}, update grofe"
+    exit 0
+    ;;
+esac
 
 for kind in claude codex; do
   if out="$(grofe agent setup --skill "${kind}" 2>&1)"; then

@@ -115,6 +115,25 @@ athome machine rm acme-dev
   break-glass authorization, the grofe entry, the pinned host key, the ssh block and the
   inventory entry. It never wipes the box.
 
+## Sessions on a box
+
+- **Where the server runs.** One grofe server per user, started on demand by the first command
+  that needs it, with its socket in `$XDG_RUNTIME_DIR/grofe/default.sock`
+  (`$TMPDIR/grofe-<uid>/default.sock` where that variable is unset, as on macOS). The laptop
+  and each box run their own; `grofe -r` talks to the box's.
+- **Reaching it.** `grofe -r <box>` runs `ssh` with your ssh config, which includes the
+  `Host <box>` block athome writes for each machine; `ls` and other commands run there and
+  print here. `mux` only chooses whether `tmux` means grofe, and `cockpit` builds local
+  context sessions, so neither reaches a box.
+- **After a reboot.** Layout, folders and panes come back from grofe's snapshot, and a pane
+  whose program reported a resume command (Claude, Codex and opencode by default) comes back
+  running it; the rest come back as a shell. On a box `grofe-restore.service`, with lingering,
+  starts the server at boot. Changes in the last second or two before shutdown are not saved;
+  `grofe reboot-check` shows what will return.
+- **Private to you.** The server runs as your user and its socket directory is mode 0700 and
+  owned by you; grofe refuses a directory that is not. Other users on the box cannot see or
+  attach to your sessions; root can.
+
 ## Reaching a project on a box
 
 `repo <name>` finds local projects first, then remote ones from

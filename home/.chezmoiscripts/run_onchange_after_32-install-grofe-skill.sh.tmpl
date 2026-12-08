@@ -23,7 +23,7 @@ if ! command -v grofe >/dev/null 2>&1; then
   followup "grofe skill: grofe not found; run chezmoi apply again once it is installed (pin {{ .pins.grofe }})"
   exit 0
 fi
-if ! grofe agent setup --help 2>&1 | grep -q -e '--skill'; then
+if ! grofe agent setup --status 2>&1 | grep -q 'skill:'; then
   followup "grofe skill: grofe $(grofe -V 2>/dev/null) has no --skill; the pin is {{ .pins.grofe }}, update grofe"
   exit 0
 fi

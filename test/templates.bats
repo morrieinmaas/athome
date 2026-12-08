@@ -805,15 +805,15 @@ grofe_skill_run() {
   run env HOME="$TMP/home" PATH="$TMP/bin:/usr/bin:/bin" ATHOME_FOLLOWUP_LOG="$TMP/followup" bash "$TMP/skill.sh"
 }
 
-# stub_grofe <help text>: a grofe that records its argv and prints that text for --help.
+# stub_grofe <status text>: a grofe that records its argv and prints that text for agent setup --status.
 stub_grofe() {
   mkdir -p "$TMP/bin"
-  printf '#!/bin/sh\necho "$*" >>"%s/argv"\n[ "$*" = "agent setup --help" ] && echo "%s"\nexit 0\n' "$TMP" "$1" >"$TMP/bin/grofe"
+  printf '#!/bin/sh\necho "$*" >>"%s/argv"\n[ "$*" = "agent setup --status" ] && echo "%s"\nexit 0\n' "$TMP" "$1" >"$TMP/bin/grofe"
   chmod +x "$TMP/bin/grofe"
 }
 
 @test "grofe skill script: calls agent setup --skill for claude and codex" {
-  stub_grofe "usage: agent setup --skill claude|codex"
+  stub_grofe "claude skill: not installed"
   grofe_skill_run
   [ "$status" -eq 0 ]
   grep -qx 'agent setup --skill claude' "$TMP/argv"
@@ -827,8 +827,8 @@ stub_grofe() {
   grep -q 'grofe not found' "$TMP/followup"
 }
 
-@test "grofe skill script: a grofe without --skill is a followup and exit 0, nothing run" {
-  stub_grofe "usage: agent setup <kind>"
+@test "grofe skill script: a grofe whose status lists no skill is a followup and exit 0, nothing run" {
+  stub_grofe "claude: installed"
   grofe_skill_run
   [ "$status" -eq 0 ]
   grep -q 'has no --skill' "$TMP/followup"

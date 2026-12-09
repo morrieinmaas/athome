@@ -25,6 +25,39 @@ consent.
   weights if you enable the optional pieces. Each is a supply-chain trust decision you are
   making, not one this repo can make for you.
 
+## What athome sends over the network
+
+athome has no telemetry, analytics, update ping or account. Every outbound connection its
+scripts and CLI make, by trigger:
+
+- **Install (`scripts/bootstrap.sh`, first `chezmoi apply`)**
+  - `mise.run` (the mise installer) and the mise tool registry
+    (`scripts/install-mise.sh`, `run_after_06-setup-mise.sh`);
+  - GitHub releases for the `athome` binary, checked against `checksums.txt`
+    (`scripts/bootstrap.sh`, `run_14-install-athome.sh.tmpl`), and for grofe, checked against its
+    `.sha256` (`run_onchange_17-install-grofe.sh.tmpl`);
+  - `github.com/morrieinmaas/canopy` by git (`run_onchange_18-install-canopy.sh.tmpl`) and your
+    agents repo by git or `gh` (`run_before_20-agent-skills.sh.tmpl`);
+  - the package managers: nanobrew (`nanobrew.trilok.ai`), pacman, the AUR (`yay`), dnf with COPR and
+    RPM Fusion, and for NordVPN `repo.nordvpn.com` and `downloads.nordcdn.com`
+    (`run_once_before_01`, `run_onchange_02`, `run_once_08`);
+  - `uv python install` (`run_once_13-seed-uv-pythons.sh`) and, on Linux with Zen, the four
+    browser add-ons from `addons.mozilla.org` (`run_once_after_20-setup-zen.sh.tmpl`).
+- **Keys (`athome init`)**: the public SSH keys are uploaded to your GitHub account with `gh`
+  (`internal/steps/github.go`).
+- **Update (`athome update`, `athome status`)**: `git fetch` and `git ls-remote --tags` against the
+  athome repository's `origin`, and the `athome` release download (`internal/cli/update.go`,
+  `internal/status/status.go`, `internal/selfupdate/selfupdate.go`). The TUI may ask
+  `api.github.com` (`internal/cli/tui.go`).
+- **Machine add and sync**: `ssh` to the box you name, and from the box `git` to GitHub and the same
+  installers as above (`internal/machines`).
+- **Secrets**: `rbw` talks to your Bitwarden server (`vault.bitwarden.eu` by default,
+  `bw-setup`), `gh` reads and clones your secrets repository (`internal/secrets`), and
+  `nord-wg-config` calls `api.nordvpn.com` when you run it.
+
+Tools athome installs (grofe, your agents, the package managers) follow their own privacy
+policies.
+
 ## Deliberate trade-offs you inherit by forking
 
 These are choices, not oversights. They are reasonable for a single-user laptop and may not be

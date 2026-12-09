@@ -796,3 +796,45 @@ AcceptEnv CANOPY_THEME"' ]
   [[ "$output" == *"canopy remote set failed"* ]]
   [ ! -e "$TMP/grofe.calls" ]
 }
+
+# grofe_skill_run: the grofe skill script with a PATH of stubs and a temp HOME.
+grofe_skill_run() {
+  render personal .chezmoiscripts/run_onchange_after_32-install-grofe-skill.sh.tmpl >"$TMP/skill.sh"
+  mkdir -p "$TMP/home" "$TMP/bin"
+  : >"$TMP/followup"
+  run env HOME="$TMP/home" PATH="$TMP/bin:/usr/bin:/bin" ATHOME_FOLLOWUP_LOG="$TMP/followup" bash "$TMP/skill.sh"
+}
+
+# stub_grofe <status text>: a grofe that records its argv and prints that text for agent setup --status.
+stub_grofe() {
+  mkdir -p "$TMP/bin"
+  printf '#!/bin/sh\necho "$*" >>"%s/argv"\n[ "$*" = "agent setup --status" ] && echo "%s"\nexit 0\n' "$TMP" "$1" >"$TMP/bin/grofe"
+  chmod +x "$TMP/bin/grofe"
+}
+
+@test "grofe skill script: calls agent setup --skill for claude and codex" {
+  stub_grofe "claude skill: not installed"
+  grofe_skill_run
+  [ "$status" -eq 0 ]
+  grep -qx 'agent setup --skill claude' "$TMP/argv"
+  grep -qx 'agent setup --skill codex' "$TMP/argv"
+  [ ! -s "$TMP/followup" ]
+}
+
+@test "grofe skill script: no grofe on PATH is a followup and exit 0" {
+  grofe_skill_run
+  [ "$status" -eq 0 ]
+  grep -q 'grofe not found' "$TMP/followup"
+}
+
+@test "grofe skill script: a grofe whose status lists no skill is a followup and exit 0, nothing run" {
+  stub_grofe "claude: installed"
+  grofe_skill_run
+  [ "$status" -eq 0 ]
+  grep -q 'has no --skill' "$TMP/followup"
+  ! grep -q 'setup --skill' "$TMP/argv"
+}
+
+@test "grofe skill script: the pin is in the body, so a new pin reruns it" {
+  render personal .chezmoiscripts/run_onchange_after_32-install-grofe-skill.sh.tmpl | grep -q '^# grofe pin: v'
+}

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Install grofe's agent skill for claude and codex, so coding agents can drive panes.
+#
+# `grofe agent setup --skill <kind>` writes only the file grofe owns
+# (skills/grofe/SKILL.md beside that agent's config) and leaves a user-written one
+# alone; this script does no other write. It never fails an apply: grofe missing, or
+# too old to know --skill, is a followup line and exit 0.
+#
+# run_onchange, keyed on the pin: change `pins.grofe` and the next `chezmoi apply`
+# runs it again.
+#
+# grofe pin: {{ .pins.grofe }}
+set -uo pipefail
+
+{{ include ".chezmoitemplates/followup.sh" }}
+
+if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping grofe skill ($(basename "$0"))"; exit 0; fi
+
+# grofe is installed by run_onchange_17, whose bin/ is not on PATH inside an apply yet.
+PATH="${HOME}/.local/lib/grofe/bin:${PATH}"
+
+if ! command -v grofe >/dev/null 2>&1; then
+  followup "grofe skill: grofe not found; run chezmoi apply again once it is installed (pin {{ .pins.grofe }})"
+  exit 0
+fi
+st="$(grofe agent setup --status 2>&1)" || true
+case "${st}" in
+  *"skill:"*) ;;
+  *)
+    followup "grofe skill: grofe $(grofe -V 2>/dev/null) has no --skill; the pin is {{ .pins.grofe }}, update grofe"
+    exit 0
+    ;;
+esac
+
+for kind in claude codex; do
+  if out="$(grofe agent setup --skill "${kind}" 2>&1)"; then
+    printf 'grofe skill (%s): %s\n' "${kind}" "${out}"
+    case "${out}" in *"left alone"*) followup "grofe skill: ${out}" ;; esac
+  else
+    followup "grofe skill (${kind}) failed: ${out}"
+  fi
+done
+exit 0

@@ -14,6 +14,9 @@ afterwards. Built on [chezmoi](https://www.chezmoi.io/) and
 - **Git that knows who you are:** repos under `~/personal`, `~/work` and
   `~/sidebiz` commit with the right name and email automatically, signed with
   your SSH key.
+- **Nothing phones home:** athome sends no telemetry. Network use is limited to the installers,
+  package managers, GitHub (keys) and Bitwarden (secrets), each listed in
+  [SECURITY.md](SECURITY.md#what-athome-sends-over-the-network).
 - **Secrets from Bitwarden:** pulled into your environment when you `cd` into
   a project, never written to disk.
 - **On Linux, a tiling desktop:** [niri](https://github.com/niri-wm/niri) with

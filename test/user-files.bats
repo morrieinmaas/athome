@@ -174,4 +174,10 @@ ghostty_athome() {
   grep -qx 'unqualified-search-registries = \["docker.io"\]' "$ROOT/home/dot_config/containers/registries.conf.d/athome.conf"
 }
 
+@test "containers: the podman VM runs amd64 images under Rosetta, not QEMU" {
+  conf="$ROOT/home/dot_config/containers/containers.conf.d/athome.conf"
+  awk '/^\[/{s=$0} s=="[machine]" && /^rosetta = true$/{f=1} END{exit !f}' "$conf"
+  grep -q "softwareupdate --install-rosetta" "$ROOT/home/.chezmoiscripts/run_once_10-setup-podman.sh.tmpl"
+}
+
 # ── review follow-ups: lines athome never wrote survive migration ───────────

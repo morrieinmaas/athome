@@ -124,7 +124,7 @@ See the [Arch wiki on netboot](https://wiki.archlinux.org/title/Netboot).
 | `--non-interactive`, `-y` | Never ask; use defaults, the config file, and `ATHOME_*` variables. Automatic when there's no terminal (CI). |
 | `--config <file>` | A TOML file of answers. See [unattended installs](#unattended-installs). |
 | `--ref <tag or branch>` | Build from a specific ref, e.g. `--ref v0.3.3`, in a temporary worktree. Default: whatever you cloned. |
-| `--no-agents` | Don't sync `~/.config/agents` (shared AI-agent skills and instructions). |
+| `--no-agents` | Don't sync `~/.config/agents` (shared AI-agent skills and instructions) or install Claude Code's lifecycle plugin. |
 | `--import-ssh-bw <item>` | Restore this machine's SSH key from a Bitwarden note instead of generating one. |
 | `--import-from <dir> --import-ssh` | Same, from a backup folder you copied over yourself. |
 

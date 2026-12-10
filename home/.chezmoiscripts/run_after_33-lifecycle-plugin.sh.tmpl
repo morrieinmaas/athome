@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Claude Code's lifecycle plugin: clone its repo to ~/personal/lifecycle, register
+# that folder as the local marketplace `lifecycle-local` and install the plugin.
+#
+# Runs on every apply and stops at the first check once the plugin is installed,
+# so a disabled plugin stays disabled. Skipped with --no-agents or without an
+# agentsRepo, and a no-op when the claude CLI is absent. Never fails an apply.
+set -uo pipefail
+
+{{ include ".chezmoitemplates/followup.sh" }}
+
+{{ if and .include_agents (dig "agents_repo" "" .) -}}
+if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping lifecycle plugin ($(basename "$0"))"; exit 0; fi
+
+repo="morrieinmaas/lifecycle"
+dir="$HOME/personal/lifecycle"
+PATH="$HOME/.local/bin:$PATH"
+
+command -v claude >/dev/null 2>&1 || exit 0
+claude plugin list --json 2>/dev/null | grep -q '"lifecycle@lifecycle-local"' && exit 0
+
+if [ ! -d "$dir/.git" ]; then
+  url="git@github.com:${repo}.git"
+  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    url="https://github.com/${repo}.git"
+  fi
+  mkdir -p "$(dirname "$dir")"
+  if ! git clone -q "$url" "$dir"; then
+    followup "lifecycle plugin: couldn't clone $repo (log in with \`gh auth login\`, then apply again)"
+    exit 0
+  fi
+fi
+
+claude plugin marketplace list 2>/dev/null | grep -q 'lifecycle-local' \
+  || claude plugin marketplace add "$dir" >/dev/null 2>&1 \
+  || { followup "lifecycle plugin: couldn't add $dir as a marketplace"; exit 0; }
+if claude plugin install lifecycle@lifecycle-local >/dev/null 2>&1; then
+  echo "==> lifecycle plugin: installed from $dir"
+else
+  followup "lifecycle plugin: \`claude plugin install lifecycle@lifecycle-local\` failed"
+fi
+{{ end -}}
+exit 0

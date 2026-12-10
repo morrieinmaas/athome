@@ -184,7 +184,14 @@ the tree through `~/.agents`) are linked into `~/.config/agents/skills/`, next
 to your own skills, which live there as real folders. Both `~/.claude/skills`
 and opencode's skills folder point at that one set. Every `chezmoi apply`
 brings the links in line with the lock; pulling the repo
-(`git -C ~/.claude pull`) is up to you. `--no-agents` skips all of it.
+(`git -C ~/.claude pull`) is up to you.
+
+Claude Code also gets the lifecycle plugin, the one workflow for software work.
+`run_after_33` clones `morrieinmaas/lifecycle` to `~/personal/lifecycle` if it is
+missing, registers that folder as the local marketplace `lifecycle-local` and
+installs `lifecycle@lifecycle-local`. Once the plugin is installed the script stops at
+its first check, so disabling the plugin sticks; without the `claude` CLI it does
+nothing. `--no-agents` skips all of it.
 
 ## Updating
 

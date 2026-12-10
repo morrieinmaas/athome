@@ -24,6 +24,9 @@ afterwards. Built on [chezmoi](https://www.chezmoi.io/) and
   plain GNOME kept as a fallback session.
 - **Guard rails:** a global git hook runs gitleaks on every commit in every
   repo.
+- **AI agents:** your agent skills repo cloned into `~/.claude`, and Claude Code's
+  lifecycle plugin installed; `--no-agents` skips both, see
+  [docs/how-it-works.md](docs/how-it-works.md#shared-ai-agent-config).
 - **Remote dev machines:** a client's ssh box set up with the same shell, tools and
   agents, one scope per box; see [docs/remote-machines.md](docs/remote-machines.md).
 

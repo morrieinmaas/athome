@@ -54,6 +54,10 @@ includeAgents = "true"
 # lists are switched on. Empty = none.
 agentsRepo = ""
 
+# Claude Code lifecycle plugin repo (owner/repo), cloned into
+# ~/.local/share/lifecycle and installed as a local plugin. Empty = none.
+lifecycleRepo = ""
+
 # slk (Slack TUI) default workspace to open on launch: the slug + its Slack team
 # id (e.g. "T0XXXXXXX"). Both empty = no committed workspace block; slk falls
 # back to the first workspace to connect. Never hardcoded in the repo — these

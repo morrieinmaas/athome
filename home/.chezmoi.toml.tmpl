@@ -18,6 +18,7 @@
 {{- $sidebizName         := promptStringOnce . "sidebizName"         "Side-business git display name (empty = use personal name)" "" -}}
 {{- $includeAgents       := promptBoolOnce   . "includeAgents"       "Set up agent skills + instructions from your agentsRepo (cloned into ~/.claude; skills shared with opencode via ~/.config/agents/skillse for Claude Code, readable by nvim/aider/cursor)" true -}}
 {{- $agentsRepo          := promptStringOnce . "agentsRepo"          "Agent skills repo (owner/repo) cloned into ~/.claude (empty = none; ATHOME_AGENTS_REPO in bootstrap)" "" -}}
+{{- $lifecycleRepo       := promptStringOnce . "lifecycleRepo"       "Claude Code lifecycle plugin repo (owner/repo), cloned into ~/.local/share/lifecycle and installed (empty = none; ATHOME_LIFECYCLE_REPO in bootstrap)" "" -}}
 {{- $extraPackages       := promptStringOnce . "extraPackages"       "Extra packages to also install, space-separated (optional overlay on the curated set; or use ~/.config/athome/extra-packages)" "" -}}
 {{/* slk (Slack TUI) default workspace. Prompted (not hardcoded) so the slk
      config template stays publishable — no real team id / workspace lands in
@@ -127,6 +128,10 @@
     # external falls back to <handle>/skills (see .chezmoiexternal.toml.tmpl).
     agents_repo = {{ $agentsRepo | quote }}
 
+    # Repo of the Claude Code lifecycle plugin (owner/repo), cloned into
+    # ~/.local/share/lifecycle and installed by run_after_33. Empty = none.
+    lifecycle_repo = {{ $lifecycleRepo | quote }}
+
     # slk (Slack TUI) default workspace — slug + team id. Both prompted (empty =
     # omit the committed [workspaces.<slug>] block, slk falls back to the first
     # workspace to connect) so no real Slack identifier is hardcoded in the repo.
@@ -159,6 +164,7 @@
     workName              = {{ $workName | quote }}
     sidebizName           = {{ $sidebizName | quote }}
     agentsRepo            = {{ $agentsRepo | quote }}
+    lifecycleRepo         = {{ $lifecycleRepo | quote }}
     extraPackages         = {{ $extraPackages | quote }}
     slackDefaultWorkspace = {{ $slackWorkspace | quote }}
     slackTeamId           = {{ $slackTeamId | quote }}

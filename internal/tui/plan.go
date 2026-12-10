@@ -61,6 +61,7 @@ func (s *formState) plan(ctx context.Context) []group {
 		{step: 4, fields: []huh.Field{
 			s.yesNo("includeAgents", "Set up agent skills?"),
 			s.input("agentsRepo", "Agents repo (owner/repo)", "empty = none", nil),
+			s.input("lifecycleRepo", "Lifecycle plugin repo (owner/repo)", "empty = none", nil),
 			s.input("extraPackages", "Extra packages", "space-separated", nil),
 			s.input("slackDefaultWorkspace", "Slack workspace slug", "empty = none", nil),
 			s.input("slackTeamId", "Slack team id", "e.g. T0XXXXXXX", nil),

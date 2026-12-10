@@ -41,6 +41,7 @@ var answers = []struct{ key, env, def string }{
 	{"sidebizEmail", "ATHOME_SIDEBIZ_EMAIL", ""},
 	{"sidebizName", "ATHOME_SIDEBIZ_NAME", ""},
 	{"agentsRepo", "ATHOME_AGENTS_REPO", ""},
+	{"lifecycleRepo", "ATHOME_LIFECYCLE_REPO", ""},
 	{"slackDefaultWorkspace", "ATHOME_SLACK_WORKSPACE", ""},
 	{"slackTeamId", "ATHOME_SLACK_TEAM_ID", ""},
 	{"matterhornHost", "ATHOME_MATTERHORN_HOST", ""},

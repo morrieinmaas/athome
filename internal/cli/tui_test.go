@@ -330,7 +330,7 @@ func TestDiscardOnReviewPageExits0AndWritesNothing(t *testing.T) {
 	for _, page := range []struct {
 		title  string
 		fields int
-	}{{"Step 1/5", 2}, {"Step 2/5", 5}, {"Step 3/5", 6}, {"Step 4/5", 2}, {"Step 5/5", 7}} {
+	}{{"Step 1/5", 2}, {"Step 2/5", 5}, {"Step 3/5", 6}, {"Step 4/5", 2}, {"Step 5/5", 8}} {
 		waitFor(page.title)
 		for range page.fields { // one enter at a time: the next one waits for the screen to change
 			seen := len(out.String())

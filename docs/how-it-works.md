@@ -186,12 +186,13 @@ and opencode's skills folder point at that one set. Every `chezmoi apply`
 brings the links in line with the lock; pulling the repo
 (`git -C ~/.claude pull`) is up to you.
 
-Claude Code also gets the lifecycle plugin, the one workflow for software work.
-`run_after_33` clones `morrieinmaas/lifecycle` to `~/personal/lifecycle` if it is
-missing, registers that folder as the local marketplace `lifecycle-local` and
-installs `lifecycle@lifecycle-local`. Once the plugin is installed the script stops at
-its first check, so disabling the plugin sticks; without the `claude` CLI it does
-nothing. `--no-agents` skips all of it.
+Set `lifecycleRepo` (`owner/repo`) and Claude Code also gets the lifecycle plugin,
+the one workflow for software work. `run_after_33` clones it to
+`~/.local/share/lifecycle` if it is missing, registers that folder as the local
+marketplace `lifecycle-local` and installs `lifecycle@lifecycle-local`. Once the
+plugin is installed the script stops at its first check, so disabling it sticks;
+with `lifecycleRepo` empty or without the `claude` CLI it does nothing.
+`--no-agents` skips all of it.
 
 ## Updating
 

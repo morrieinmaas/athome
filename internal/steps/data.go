@@ -18,7 +18,7 @@ import (
 var dataKeysAfterIdentity = []string{
 	"personalName", "workEmail", "workName", "sidebizEmail", "sidebizName",
 	"netbirdManagementUrl", "nordvpnCountry", "meshProvider", "bitwardenUrl",
-	"agentsRepo", "extraPackages", "slackDefaultWorkspace", "slackTeamId",
+	"agentsRepo", "lifecycleRepo", "extraPackages", "slackDefaultWorkspace", "slackTeamId",
 	"matterhornHost", "matterhornUser",
 }
 

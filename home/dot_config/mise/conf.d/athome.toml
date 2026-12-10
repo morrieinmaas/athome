@@ -64,7 +64,7 @@ bottom     = "latest"        # btm — top
 hexyl      = "latest"        # hex viewer
 "github:sharkdp/hyperfine" = "latest"   # hyperfine — benchmarking (see the ubi note below)
 tokei      = "latest"        # LoC counter
-watchexec  = "latest"        # file-watch runner
+watchexec  = "2.8.0"         # file-watch runner; 2.9.0 shipped without release assets, back to "latest" once it has them
 viddy      = "latest"        # modern watch(1)
 
 # ── Pinned to the ubi backend, not the registry (2026-09-28) ─────────────────

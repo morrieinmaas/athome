@@ -28,7 +28,7 @@ var reviewLines = []struct {
 	{"bitwardenUrl", "Bitwarden server URL", 2}, {"restoreSecrets", "Restore secrets from Bitwarden", 2},
 	{"bwBackupSshKey", "Store the ssh key in Bitwarden", 2},
 	{"meshProvider", "Mesh VPN", 3}, {"nordvpnCountry", "NordVPN country", 3}, {"netbirdManagementUrl", "NetBird management URL", 3},
-	{"includeAgents", "Agent skills", 4}, {"agentsRepo", "Agents repo", 4}, {"extraPackages", "Extra packages", 4},
+	{"includeAgents", "Agent skills", 4}, {"agentsRepo", "Agents repo", 4}, {"lifecycleRepo", "Lifecycle plugin repo", 4}, {"extraPackages", "Extra packages", 4},
 	{"slackDefaultWorkspace", "Slack workspace", 4}, {"slackTeamId", "Slack team id", 4},
 	{"matterhornHost", "Matterhorn host", 4}, {"matterhornUser", "Matterhorn login", 4},
 }

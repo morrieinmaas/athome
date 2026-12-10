@@ -124,7 +124,7 @@ See the [Arch wiki on netboot](https://wiki.archlinux.org/title/Netboot).
 | `--non-interactive`, `-y` | Never ask; use defaults, the config file, and `ATHOME_*` variables. Automatic when there's no terminal (CI). |
 | `--config <file>` | A TOML file of answers. See [unattended installs](#unattended-installs). |
 | `--ref <tag or branch>` | Build from a specific ref, e.g. `--ref v0.3.3`, in a temporary worktree. Default: whatever you cloned. |
-| `--no-agents` | Don't sync `~/.config/agents` (shared AI-agent skills and instructions). |
+| `--no-agents` | Don't sync `~/.config/agents` (shared AI-agent skills and instructions) or install Claude Code's lifecycle plugin. |
 | `--import-ssh-bw <item>` | Restore this machine's SSH key from a Bitwarden note instead of generating one. |
 | `--import-from <dir> --import-ssh` | Same, from a backup folder you copied over yourself. |
 
@@ -165,6 +165,7 @@ from `gh`), and finally a question. Answers end up in your private
 | `netbirdManagementUrl` | NetBird Cloud | Set when self-hosting ([docs](netbird-cloud.md)). |
 | `nordvpnCountry` | NordVPN's choice | e.g. `Netherlands`. |
 | `includeAgents` | `true` | Same as `--no-agents` when false. |
+| `lifecycleRepo` | empty | `owner/repo` of the Claude Code lifecycle plugin, cloned into `~/.local/share/lifecycle` and installed ([details](how-it-works.md#shared-ai-agent-config)). |
 | `agentsRepo` | empty | `owner/repo` of your agent skills repo, cloned into `~/.claude` ([details](how-it-works.md#shared-ai-agent-config)). |
 | `extraPackages` | empty | Extra packages on top of the curated list ([details](customizing.md#extra-packages-without-editing-packagesyaml-overlay--byo)). |
 | `sshKeyAction` | `use` | When a key exists: `use`, `generate` (fresh one) or `reupload`. |

@@ -23,6 +23,7 @@ var keyTable = []struct {
 	{"sidebizEmail", "ATHOME_SIDEBIZ_EMAIL", ""},
 	{"sidebizName", "ATHOME_SIDEBIZ_NAME", ""},
 	{"agentsRepo", "ATHOME_AGENTS_REPO", ""},
+	{"lifecycleRepo", "ATHOME_LIFECYCLE_REPO", ""},
 	{"slackDefaultWorkspace", "ATHOME_SLACK_WORKSPACE", ""},
 	{"slackTeamId", "ATHOME_SLACK_TEAM_ID", ""},
 	{"matterhornHost", "ATHOME_MATTERHORN_HOST", ""},
@@ -300,7 +301,7 @@ func TestE2EBootstrapToml(t *testing.T) {
 	want := map[string]string{
 		"githubHandle": "athome-ci", "githubId": "0", "personalName": "athome ci",
 		"workEmail": "", "workName": "", "sidebizEmail": "", "sidebizName": "",
-		"agentsRepo": "", "netbirdManagementUrl": "", "nordvpnCountry": "", "bitwardenUrl": "",
+		"agentsRepo": "", "lifecycleRepo": "", "netbirdManagementUrl": "", "nordvpnCountry": "", "bitwardenUrl": "",
 		"meshProvider": "meshnet",
 	}
 	for k, v := range want {

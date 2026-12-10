@@ -13,6 +13,7 @@
     meshProvider         = "meshnet"
     bitwardenUrl         = ""
     agentsRepo           = ""
+    lifecycleRepo        = ""
     extraPackages        = ""
     slackDefaultWorkspace = ""
     slackTeamId          = ""

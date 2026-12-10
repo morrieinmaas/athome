@@ -91,6 +91,7 @@ func BootstrapTOML(data map[string]any, m Machine, timezone, locale string) stri
 	list = append(list,
 		kv{"includeAgents", str("includeAgents")},
 		kv{"agentsRepo", str("agentsRepo")},
+		kv{"lifecycleRepo", str("lifecycleRepo")},
 		kv{"meshProvider", "netbird"},
 		kv{"netbirdManagementUrl", str("netbirdManagementUrl")},
 		kv{"generateSshKey", "false"},

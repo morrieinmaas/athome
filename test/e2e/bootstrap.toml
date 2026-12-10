@@ -27,6 +27,7 @@ sidebizName = ""
 # No external agents/skills repo to clone — keeps the e2e offline + auth-free.
 includeAgents = "false"
 agentsRepo = ""
+lifecycleRepo = ""
 
 # No VPN, no Bitwarden — empty = service/cloud default, and bw-setup is never
 # invoked in the non-interactive (no-TTY) e2e path.

@@ -13,7 +13,7 @@ func laptopData() map[string]any {
 	return map[string]any{
 		"githubHandle": "morrie", "githubId": "42", "personalName": "Morrie",
 		"workEmail": "m@acme.example", "workName": "Morrie A", "sidebizEmail": "m@side.example", "sidebizName": "Morrie S",
-		"includeAgents": true, "agentsRepo": "", "meshProvider": "meshnet", "netbirdManagementUrl": "",
+		"includeAgents": true, "agentsRepo": "", "lifecycleRepo": "", "meshProvider": "meshnet", "netbirdManagementUrl": "",
 		"bitwardenUrl": "https://bw.example", "slackTeamId": "T1",
 	}
 }
@@ -31,7 +31,7 @@ func TestBootstrapTOMLWork(t *testing.T) {
 			t.Errorf("missing %s in:\n%s", want, got)
 		}
 	}
-	for _, not := range []string{"sidebiz", "agentsRepo", "netbirdManagementUrl", "bitwardenUrl", "slack"} {
+	for _, not := range []string{"sidebiz", "agentsRepo", "lifecycleRepo", "netbirdManagementUrl", "bitwardenUrl", "slack"} {
 		if strings.Contains(got, not) {
 			t.Errorf("%s must not be in:\n%s", not, got)
 		}

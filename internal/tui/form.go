@@ -46,7 +46,7 @@ var formKeys = []string{
 	"personalName", "workEmail", "workName", "sidebizEmail", "sidebizName",
 	"bitwardenUrl", "useBitwarden", "bwBackupSshKey", "uploadSshKeys", "restoreSecrets",
 	"meshProvider", "nordvpnCountry", "netbirdManagementUrl",
-	"includeAgents", "agentsRepo", "extraPackages",
+	"includeAgents", "agentsRepo", "lifecycleRepo", "extraPackages",
 	"slackDefaultWorkspace", "slackTeamId", "matterhornHost", "matterhornUser",
 }
 

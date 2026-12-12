@@ -45,3 +45,11 @@ setup() {
   [ "$(/bin/cat "$HOME/.claude.json")" = '{not json' ]
   [[ "$output" == *"not valid JSON"* ]]
 }
+
+@test "vim mode: finds jq through the mise shims dir" {
+  mkdir -p "$HOME/.local/share/mise/shims"
+  ln -s "$(command -v jq)" "$HOME/.local/share/mise/shims/jq"
+  PATH="/usr/bin:/bin" run /bin/sh "$TMP/vim.sh"
+  [ "$status" -eq 0 ]
+  [ "$(/bin/cat "$HOME/.claude.json")" = '{"editorMode":"vim"}' ]
+}

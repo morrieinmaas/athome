@@ -12,6 +12,13 @@ fi
 
 {{ if eq .chezmoi.os "darwin" -}}
 # macOS: podman needs a Linux VM
+# amd64 images run under Rosetta (rosetta = true in containers.conf.d/athome.conf),
+# so install it before the VM starts. arm64 only; Intel Macs need nothing.
+if [ "$(uname -m)" = arm64 ] && [ ! -e /Library/Apple/usr/libexec/oah/libRosettaRuntime ]; then
+  echo "==> installing Rosetta for amd64 containers (sudo)"
+  sudo softwareupdate --install-rosetta --agree-to-license \
+    || echo "   Rosetta install failed; amd64 images fall back to QEMU"
+fi
 # Init a VM ONLY if there's truly no podman setup. `machine list` can read empty
 # while a working machine + its system connections exist (created under a
 # different provider, or already installed + running) — so check connections too;

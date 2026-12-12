@@ -52,3 +52,6 @@ home/.chezmoiscripts/run_onchange_17-install-grofe.sh.tmpl:rm -f "\$\{dest\}/bin
 
 # paths outside $HOME
 home/.chezmoiscripts/run_onchange_after_30-remote-box.sh.tmpl:rm -f "\$dropin"
+
+# our own temp file, never a user config
+home/.chezmoiscripts/run_onchange_after_34-claude-vim-mode.sh.tmpl:rm -f "\$tmp"

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Make vim the default editor mode in Claude Code, without overriding a choice.
+#
+# Claude Code keeps the mode as top-level "editorMode" in ~/.claude.json, a file it
+# also fills with its own state, so athome does not manage the file: this sets that
+# one key, only when it is absent. A missing file is created; one that is not valid
+# JSON is left untouched with a warning. The write is atomic (temp file, then mv).
+# jq comes from mise, so its shims dir is put on PATH first. Skipped with --no-agents. Never fails an apply.
+set -eu
+
+{{ if .include_agents -}}
+if [ -n "${ATHOME_CI:-}" ]; then echo "ATHOME_CI: skipping claude vim mode ($(basename "$0"))"; exit 0; fi
+
+f="$HOME/.claude.json"
+PATH="$HOME/.local/share/mise/shims:$PATH"
+command -v jq >/dev/null 2>&1 || { echo "claude vim mode: jq not found, skipped"; exit 0; }
+
+if [ ! -e "$f" ]; then
+  echo '{"editorMode":"vim"}' >"$f"
+  exit 0
+fi
+if ! jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
+  echo "claude vim mode: $f is not valid JSON, left untouched"
+  exit 0
+fi
+jq -e 'has("editorMode")' "$f" >/dev/null && exit 0
+
+tmp="$(mktemp "$f.XXXXXX")"
+if jq '. + {editorMode: "vim"}' "$f" >"$tmp"; then
+  /bin/mv -f "$tmp" "$f"
+else
+  rm -f "$tmp"
+fi
+{{ end -}}
+exit 0

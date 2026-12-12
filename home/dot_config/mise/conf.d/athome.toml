@@ -217,3 +217,9 @@ ty                                 = "latest"  # Astral ty — Python type check
 experimental         = true
 verbose              = false
 trusted_config_paths = ["~/personal", "~/work", "~/sidebiz"]
+
+# gh keeps its github.com token in the macOS keyring, so github.gh_cli_tokens (which reads
+# ~/.config/gh/hosts.yml) finds nothing and mise falls back to the anonymous 60 requests/hour.
+# Ask gh for the token instead: nothing is written to disk.
+[settings.github]
+credential_command = "gh auth token --hostname github.com"

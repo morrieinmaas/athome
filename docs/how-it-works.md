@@ -194,6 +194,10 @@ plugin is installed the script stops at its first check, so disabling it sticks;
 with `lifecycleRepo` empty or without the `claude` CLI it does nothing.
 `--no-agents` skips all of it.
 
+Claude Code also starts in vim mode: `run_onchange_after_34` sets `"editorMode": "vim"` in
+`~/.claude.json` only when that key is absent (creating the file if missing, leaving invalid
+JSON alone), so your own choice is never overridden.
+
 ## Updating
 
 `athome update` runs five steps in a fixed order: `self` (replace the binary from a release,

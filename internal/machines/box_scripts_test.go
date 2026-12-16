@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/testenv"
+	"github.com/termage/athome/internal/testenv"
 )
 
 // shRun executes a box script locally against a temp HOME, as the box would.
@@ -134,7 +134,7 @@ func TestCheckoutScriptKeepsBoxOnPinnedTag(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(home, "gitconfig")
-	if err := os.WriteFile(cfg, []byte("[url \""+origin+"\"]\n\tinsteadOf = https://github.com/morrieinmaas/athome\n"), 0o644); err != nil {
+	if err := os.WriteFile(cfg, []byte("[url \""+origin+"\"]\n\tinsteadOf = https://github.com/termage/athome\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)

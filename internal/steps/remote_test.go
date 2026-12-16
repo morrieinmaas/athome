@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
 )
 
 func remoteFixture(t *testing.T) *fixture {

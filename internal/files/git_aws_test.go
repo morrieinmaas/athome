@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/testenv"
+	"github.com/termage/athome/internal/testenv"
 )
 
 const credential = "[credential \"https://github.com\"]\n\thelper = !gh auth git-credential\n"

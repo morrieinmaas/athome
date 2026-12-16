@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/steps"
 )
 
 func TestPrintSummary(t *testing.T) {

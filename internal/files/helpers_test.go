@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/files"
+	"github.com/termage/athome/internal/files"
 )
 
 // The include line of each target (spec, "Include lines").

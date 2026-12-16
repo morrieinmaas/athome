@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/secrets"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/secrets"
 )
 
 // RestoreAll is the init list for a replacement laptop: the baseline installs

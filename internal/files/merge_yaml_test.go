@@ -3,7 +3,7 @@ package files_test
 import (
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/files"
+	"github.com/termage/athome/internal/files"
 )
 
 // YAML: flow style, block scalars, lists, empty maps.

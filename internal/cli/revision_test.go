@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/machines"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/machines"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/steps"
 )
 
 // leftAltScreen checks that the last entry into the alt screen is followed by an exit.

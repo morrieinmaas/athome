@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/files"
+	"github.com/termage/athome/internal/files"
 )
 
 type filesEnv = files.Env

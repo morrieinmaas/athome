@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
 )
 
 // V7: a passphrase key whose .pub cannot be derived logs once, is no warning,

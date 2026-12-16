@@ -7,9 +7,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/config"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/config"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
 )
 
 // localtimePath is the laptop's timezone link; a var so tests can point it at a temp symlink.
@@ -118,7 +118,7 @@ const (
 	readBootstrapScript = `cat "$HOME/.config/athome/bootstrap.toml"`
 	uploadScript        = `umask 077; mkdir -p "$HOME/.config/athome" && cat > "$HOME/.config/athome/bootstrap.toml" && chmod 600 "$HOME/.config/athome/bootstrap.toml"`
 	checkoutScript      = `d="$HOME/.local/share/athome"
-u=https://github.com/morrieinmaas/athome
+u=https://github.com/termage/athome
 if [ -d "$d/.git" ]; then
   git -C "$d" remote set-url origin "$u" && git -C "$d" fetch --quiet --force --tags origin && git -C "$d" checkout --quiet --force --detach "refs/tags/$1"
 else

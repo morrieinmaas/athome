@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/steps"
 )
 
 func sk2Ask(fx *fixture, answers string) *bytes.Buffer {

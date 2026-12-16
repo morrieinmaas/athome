@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/run"
 )
 
 // Options is what a rotation needs. Host is the short hostname init names the

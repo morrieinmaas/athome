@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/run"
 )
 
 // SSHKeyPassword is the password field of every ssh key item; the private key

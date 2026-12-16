@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/run"
 )
 
 // Prepare returns the steps that ready the checkout and the tools:
@@ -40,7 +40,7 @@ func prepRepoCheck(_ context.Context, env *Env) (bool, error) {
 }
 
 func prepRepoErr(root string) error {
-	return fmt.Errorf("%s doesn't look like the athome repo (expected .chezmoiroot at the root and home/.chezmoiscripts/); clone first: gh repo clone morrieinmaas/athome ~/.local/share/chezmoi", root)
+	return fmt.Errorf("%s doesn't look like the athome repo (expected .chezmoiroot at the root and home/.chezmoiscripts/); clone first: gh repo clone termage/athome ~/.local/share/chezmoi", root)
 }
 
 func prepLinkPath(env *Env) string {

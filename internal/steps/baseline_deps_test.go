@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
 )
 
 func TestProjectDirsDone(t *testing.T) {

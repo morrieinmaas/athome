@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
 )
 
 func sshConfigSeed(t *testing.T, fx *fixture) string {
@@ -77,8 +77,8 @@ func TestSeed(t *testing.T) {
 
 func TestRemoteToSSH(t *testing.T) {
 	cases := []struct{ name, origin, want string }{
-		{"https without .git", "https://github.com/morrieinmaas/athome", "git@github.com:morrieinmaas/athome.git"},
-		{"https with .git", "https://github.com/morrieinmaas/athome.git", "git@github.com:morrieinmaas/athome.git"},
+		{"https without .git", "https://github.com/termage/athome", "git@github.com:termage/athome.git"},
+		{"https with .git", "https://github.com/termage/athome.git", "git@github.com:termage/athome.git"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -91,7 +91,7 @@ func TestRemoteToSSH(t *testing.T) {
 			}
 		})
 	}
-	for _, origin := range []string{"git@github.com:morrieinmaas/athome.git", "https://example.org/x/y", ""} {
+	for _, origin := range []string{"git@github.com:termage/athome.git", "https://example.org/x/y", ""} {
 		t.Run("untouched "+origin, func(t *testing.T) {
 			fx := ghFixture(t)
 			fx.Fake.On("git", "-C", fx.Repo, "remote", "get-url", "origin").Return(run.Result{Stdout: origin + "\n"})
@@ -105,7 +105,7 @@ func TestRemoteToSSH(t *testing.T) {
 
 func TestRemoteSetURLFailureIsNotReported(t *testing.T) {
 	fx := ghFixture(t)
-	fx.Fake.On("git", "-C", fx.Repo, "remote", "set-url", "origin", "git@github.com:morrieinmaas/athome.git").Return(run.Result{Code: 1})
+	fx.Fake.On("git", "-C", fx.Repo, "remote", "set-url", "origin", "git@github.com:termage/athome.git").Return(run.Result{Code: 1})
 	fx.MustExec(steps.GitHub())
 	if strings.Contains(fx.Log.String(), "HTTPS -> SSH") {
 		t.Errorf("a failed set-url must not be logged as success:\n%s", fx.Log)

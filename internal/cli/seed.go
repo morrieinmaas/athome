@@ -6,10 +6,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/config"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
-	"github.com/morrieinmaas/athome/internal/tui"
+	"github.com/termage/athome/internal/config"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
+	"github.com/termage/athome/internal/tui"
 )
 
 // storedChezmoiData is the [data] table of ~/.config/chezmoi/chezmoi.toml as strings.

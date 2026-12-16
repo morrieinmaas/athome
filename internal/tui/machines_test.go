@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/morrieinmaas/athome/internal/machines"
+	"github.com/termage/athome/internal/machines"
 )
 
 func keyMsg(s string) tea.KeyMsg {

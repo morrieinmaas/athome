@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/steps"
 )
 
 func TestKeysReminderForHome(t *testing.T) {

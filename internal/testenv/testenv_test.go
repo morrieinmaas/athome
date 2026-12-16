@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/testenv"
+	"github.com/termage/athome/internal/testenv"
 )
 
 func gitConfig(t *testing.T, key string) string {

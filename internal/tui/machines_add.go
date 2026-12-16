@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
 
-	"github.com/morrieinmaas/athome/internal/machines"
+	"github.com/termage/athome/internal/machines"
 )
 
 // machineField builds a Machine around one field so the inventory's own

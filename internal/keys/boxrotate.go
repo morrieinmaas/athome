@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/run"
 )
 
 const kindBox = "box"

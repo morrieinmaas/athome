@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/run"
 )
 
 // Remote runs scripts on boxes through ssh. Host is the laptop's short hostname.

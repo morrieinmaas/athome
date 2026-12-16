@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/files"
+	"github.com/termage/athome/internal/files"
 )
 
 // Seeding at files-migrate: untouched files, edited files, once per install.

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/machines"
-	"github.com/morrieinmaas/athome/internal/status"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/machines"
+	"github.com/termage/athome/internal/status"
+	"github.com/termage/athome/internal/steps"
 )
 
 func runStatus(args []string, stdout, stderr io.Writer) int {

@@ -12,8 +12,8 @@ builds:
     goarch: [amd64, arm64]
     ldflags:
       - -s -w
-      - -X github.com/morrieinmaas/athome/internal/cli.Version={{.Version}}
-      - -X github.com/morrieinmaas/athome/internal/cli.Commit={{.ShortCommit}}
+      - -X github.com/termage/athome/internal/cli.Version={{.Version}}
+      - -X github.com/termage/athome/internal/cli.Commit={{.ShortCommit}}
 
 archives:
   - formats: [binary]

@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/config"
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/config"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/run"
 )
 
 const (

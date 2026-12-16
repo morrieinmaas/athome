@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/files"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/files"
+	"github.com/termage/athome/internal/run"
 )
 
 // filesDrivenEnv tells chezmoi's run_after sync script that athome runs the sync itself.

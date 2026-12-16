@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/run"
 )
 
 func skKeyPath(ctx context.Context, env *Env) string {

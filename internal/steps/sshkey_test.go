@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/run/runtest"
 )
 
 const pubLine = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIderived athome@box\n"

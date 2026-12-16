@@ -9,8 +9,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run/runtest"
-	"github.com/morrieinmaas/athome/internal/secrets"
+	"github.com/termage/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/secrets"
 )
 
 // holdLock takes the secrets lock the way another run would.

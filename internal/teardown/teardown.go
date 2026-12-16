@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/files"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/files"
+	"github.com/termage/athome/internal/run"
 )
 
 const (

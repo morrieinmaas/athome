@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/cli"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/cli"
+	"github.com/termage/athome/internal/run/runtest"
 )
 
 // TestMain makes it impossible for a test in this package to run a real tool:

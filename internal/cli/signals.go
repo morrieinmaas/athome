@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/steps"
 )
 
 // notifyContext is a seam for tests.

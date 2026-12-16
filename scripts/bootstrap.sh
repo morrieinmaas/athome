@@ -22,7 +22,7 @@ Installs athome to ~/.local/bin/athome and runs `athome init` with the other fla
 Environment:
   ATHOME_VERSION       release tag to install (default: the tag at HEAD, else the nearest tag)
   ATHOME_RELEASE_BASE  download base URL
-                       (default: https://github.com/morrieinmaas/athome/releases/download)
+                       (default: https://github.com/termage/athome/releases/download)
 USAGE
 }
 
@@ -138,7 +138,7 @@ else
   die "neither sha256sum nor shasum found; cannot verify the download"
 fi
 
-base="${ATHOME_RELEASE_BASE:-https://github.com/morrieinmaas/athome/releases/download}"
+base="${ATHOME_RELEASE_BASE:-https://github.com/termage/athome/releases/download}"
 asset="athome_${os}_${arch}"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/athome-install.XXXXXX")"
 

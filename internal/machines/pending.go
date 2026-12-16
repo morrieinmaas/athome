@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/morrieinmaas/athome/internal/config"
+	"github.com/termage/athome/internal/config"
 )
 
 func pendingDir(home string) string {

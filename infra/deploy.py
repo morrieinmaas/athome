@@ -15,7 +15,7 @@ commands to take over with chezmoi (git + gh are already installed by
 this deploy, so there's no distro-specific package step):
 
     gh auth login --web
-    gh repo clone morrieinmaas/athome ~/.local/share/chezmoi
+    gh repo clone termage/athome ~/.local/share/chezmoi
     cd ~/.local/share/chezmoi && ./scripts/bootstrap.sh
 
 Same end-state as a from-scratch archinstall, just with all the system
@@ -150,7 +150,7 @@ server.hostname(
 #
 # Three commands (git + gh already installed above — distro-agnostic):
 #   gh auth login --web
-#   gh repo clone morrieinmaas/athome ~/.local/share/chezmoi
+#   gh repo clone termage/athome ~/.local/share/chezmoi
 #   cd ~/.local/share/chezmoi && ./scripts/bootstrap.sh --machine <personal|work>
 server.shell(
     name="print next-steps reminder",
@@ -160,7 +160,7 @@ server.shell(
 Deploy complete on {NEW_HOSTNAME}. Next: SSH in as {USERNAME} and run:
 
   gh auth login --web
-  gh repo clone morrieinmaas/athome ~/.local/share/chezmoi
+  gh repo clone termage/athome ~/.local/share/chezmoi
   cd ~/.local/share/chezmoi && ./scripts/bootstrap.sh
 
 (--machine work if this is a work box; default is personal.)

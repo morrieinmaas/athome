@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/files"
+	"github.com/termage/athome/internal/files"
 )
 
 // Shapes a file can have that the merge must leave alone, and what it reports.

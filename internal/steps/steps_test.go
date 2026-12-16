@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/config"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/config"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/steps"
 )
 
 // ---- shared helpers for every *_test.go in this package ----------------------

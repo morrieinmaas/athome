@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/run"
 )
 
 // world is a stateful fake of everything a machine command reaches: the

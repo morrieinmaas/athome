@@ -3,7 +3,7 @@ package files
 import (
 	"crypto/sha256"
 	"fmt"
-	"github.com/morrieinmaas/athome/internal/atomicfile"
+	"github.com/termage/athome/internal/atomicfile"
 	"io/fs"
 	"os"
 	"path/filepath"

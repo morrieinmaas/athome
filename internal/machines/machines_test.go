@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/run/runtest"
 )
 
 func acme() Machine {

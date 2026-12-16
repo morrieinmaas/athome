@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/run"
 )
 
 // RekeyOpts is Opts plus what Rekey needs to decide about asking. TTY is the

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/files"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/files"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
 )
 
 const zshenvPair = "# athome\n[[ -f \"$HOME/.zsh/athome-env.zsh\" ]] && source \"$HOME/.zsh/athome-env.zsh\"\n"

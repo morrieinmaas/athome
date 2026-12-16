@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/steps"
 )
 
 func TestPromptRestore(t *testing.T) {

@@ -5,7 +5,7 @@ package machines
 import (
 	"errors"
 	"fmt"
-	"github.com/morrieinmaas/athome/internal/atomicfile"
+	"github.com/termage/athome/internal/atomicfile"
 	"io/fs"
 	"path/filepath"
 	"regexp"
@@ -15,7 +15,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/morrieinmaas/athome/internal/config"
+	"github.com/termage/athome/internal/config"
 )
 
 // Machine is one inventory entry. Name is the table key, not a field.

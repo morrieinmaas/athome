@@ -1,4 +1,4 @@
-module github.com/morrieinmaas/athome
+module github.com/termage/athome
 
 go 1.27
 

@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/run"
 )
 
 // ghClient runs gh for one machine. With a github_account every call carries

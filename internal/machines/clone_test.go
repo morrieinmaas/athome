@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/testenv"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/testenv"
 )
 
 func cloneBox(t *testing.T) (*world, Deps) {

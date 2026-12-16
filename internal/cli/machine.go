@@ -12,11 +12,11 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/machines"
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/secrets"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/machines"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/secrets"
+	"github.com/termage/athome/internal/steps"
 )
 
 const machineUsage = `Usage: athome machine <command>

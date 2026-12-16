@@ -18,7 +18,7 @@ setup_file() {
   (cd "$BATS_TEST_DIRNAME/.." &&
     HOME="$BATS_FILE_TMPDIR" GOMODCACHE="$modcache" GOPROXY=off GOFLAGS=-mod=readonly \
       GOCACHE="$BATS_FILE_TMPDIR/gocache" go build -o "$BATS_FILE_TMPDIR/athome" \
-      -ldflags "-X github.com/morrieinmaas/athome/internal/cli.Version=0.0.1" ./cmd/athome) ||
+      -ldflags "-X github.com/termage/athome/internal/cli.Version=0.0.1" ./cmd/athome) ||
     touch "$BATS_FILE_TMPDIR/build-failed"
 }
 

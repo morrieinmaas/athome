@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/steps"
 )
 
 const (
@@ -33,7 +33,7 @@ func ghFixture(t *testing.T) *fixture {
 	fx.Fake.Have("gh")
 	fx.PutKey("PRIV", localPub)
 	fx.Fake.On("gh", "auth", "status").Return(run.Result{Stdout: allScopes, Stderr: allScopes})
-	fx.Fake.On("git", "-C", fx.Repo, "remote", "get-url", "origin").Return(run.Result{Stdout: "https://github.com/morrieinmaas/athome\n"})
+	fx.Fake.On("git", "-C", fx.Repo, "remote", "get-url", "origin").Return(run.Result{Stdout: "https://github.com/termage/athome\n"})
 	return fx
 }
 
@@ -193,7 +193,7 @@ func TestLocalKeyFoundInHomeWithBracket(t *testing.T) {
 	fx.Fake.Have("gh")
 	fx.PutKey("PRIV", localPub)
 	fx.Fake.On("gh", "auth", "status").Return(run.Result{Stdout: allScopes, Stderr: allScopes})
-	fx.Fake.On("git", "-C", fx.Repo, "remote", "get-url", "origin").Return(run.Result{Stdout: "https://github.com/morrieinmaas/athome\n"})
+	fx.Fake.On("git", "-C", fx.Repo, "remote", "get-url", "origin").Return(run.Result{Stdout: "https://github.com/termage/athome\n"})
 	fx.Fake.On("gh", apiUserKeys...).Return(run.Result{Stdout: "ssh-ed25519 " + localBlob + "\n"})
 	fx.Fake.On("gh", apiSigningKeys...).Return(run.Result{Stdout: "ssh-ed25519 " + localBlob + "\n"})
 	fx.MustExec(steps.GitHub())

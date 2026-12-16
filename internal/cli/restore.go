@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/steps"
 )
 
 const restoreFlagHelp = "restore Bitwarden, gh, the ssh key and the vault before any key is made (new laptop)"

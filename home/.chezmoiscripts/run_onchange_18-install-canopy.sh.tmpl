@@ -3,7 +3,7 @@
 #
 # canopy is a tmux configuration distribution: ~/.config/tmux/tmux.conf is a
 # three-line stub that sources it, and ~/.config/canopy/user.conf holds what
-# belongs to this machine. See https://github.com/morrieinmaas/canopy.
+# belongs to this machine. See https://github.com/termage/canopy.
 #
 # Deliberately NOT `canopy install`. That command takes ownership of the tmux
 # entry point and records a restore point for it, which is the right thing on
@@ -28,8 +28,8 @@ store="${HOME}/.local/share/canopy"
 # dotfile apply should not fail over an optional tool, and the tmux entry
 # point sources canopy with -q precisely so a machine without it still
 # starts a usable tmux.
-repo_ssh="git@github.com:morrieinmaas/canopy.git"
-repo_https="https://github.com/morrieinmaas/canopy.git"
+repo_ssh="git@github.com:termage/canopy.git"
+repo_https="https://github.com/termage/canopy.git"
 # A tag, not a branch, so a machine only moves when a release is cut rather
 # than on whatever canopy's main happened to be that morning. Bumping it is
 # one edit, `pins.canopy` in home/.chezmoidata/pins.toml.

@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/morrieinmaas/athome/internal/machines"
+	"github.com/termage/athome/internal/machines"
 )
 
 const projectUsage = `Usage: athome project clone <repo> [--machine <name>]

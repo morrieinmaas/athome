@@ -8,7 +8,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/run"
 )
 
 type rule struct {

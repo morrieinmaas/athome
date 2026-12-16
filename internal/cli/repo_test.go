@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/cli"
+	"github.com/termage/athome/internal/cli"
 )
 
 func TestNotARepoIsExit1(t *testing.T) {

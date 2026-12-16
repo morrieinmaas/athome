@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
-	"github.com/morrieinmaas/athome/internal/tui"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
+	"github.com/termage/athome/internal/tui"
 )
 
 // Seams for tests: the screens and the terminal check.

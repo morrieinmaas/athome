@@ -8,8 +8,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/run"
 )
 
 // Box is an inventory machine reached over ssh. It implements keys.Box and the

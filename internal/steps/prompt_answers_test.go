@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/steps"
 )
 
 // noRead fails the test if the step reads an answer.

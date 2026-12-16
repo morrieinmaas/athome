@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/status"
+	"github.com/termage/athome/internal/status"
 )
 
 func TestMachinesFrom(t *testing.T) {

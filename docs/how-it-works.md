@@ -239,7 +239,7 @@ athome/
 | **mise** | One installer for portable tools on every OS, with versions and per-project overrides. Python is left to `uv`. |
 | **nanobrew** | Homebrew-compatible on macOS but much faster, and doesn't touch `/opt/homebrew`. |
 | **Ghostty** | Fast, native-feeling on macOS and Linux, simple config, follows the system's light/dark mode. |
-| **tmux** | Works everywhere, including over SSH. Its config is layered on [canopy](https://github.com/morrieinmaas/canopy). |
+| **tmux** | Works everywhere, including over SSH. Its config is layered on [canopy](https://github.com/termage/canopy). |
 | **Neovim** | Same Lua config everywhere, with the built-in plugin manager and LSP. Zed is installed as the GUI editor. |
 | **Podman** | Rootless and daemonless, and `docker` commands still work. |
 | **rbw, NetBird, Noctalia** | Open-source picks, each with a self-hosting option if the hosted service goes away. |

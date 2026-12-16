@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const DefaultBase = "https://github.com/morrieinmaas/athome/releases/download"
+const DefaultBase = "https://github.com/termage/athome/releases/download"
 
 // Parse reads X.Y.Z or vX.Y.Z, nothing else.
 func Parse(s string) ([3]int, bool) {

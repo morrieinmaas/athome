@@ -12,7 +12,7 @@
 # version` fails, is replaced.
 #
 # The download is the installer's: athome_<os>_<arch> and checksums.txt from
-# ATHOME_RELEASE_BASE (default https://github.com/morrieinmaas/athome/releases/download),
+# ATHOME_RELEASE_BASE (default https://github.com/termage/athome/releases/download),
 # checked with sha256 before it is moved into place. A download that fails
 # (offline, release not published yet) prints a note and installs nothing; a
 # checksum that does not match fails the apply.
@@ -23,7 +23,7 @@
 set -euo pipefail
 
 pin="{{ .pins.athome }}"
-base="${ATHOME_RELEASE_BASE:-https://github.com/morrieinmaas/athome/releases/download}"
+base="${ATHOME_RELEASE_BASE:-https://github.com/termage/athome/releases/download}"
 dest_dir="${HOME}/.local/bin"
 dest="${dest_dir}/athome"
 

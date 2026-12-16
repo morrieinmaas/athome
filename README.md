@@ -67,7 +67,7 @@ gh auth login
 **2. Clone athome and run the installer**
 
 ```bash
-git clone https://github.com/morrieinmaas/athome ~/.local/share/chezmoi
+git clone https://github.com/termage/athome ~/.local/share/chezmoi
 cd ~/.local/share/chezmoi
 ./scripts/bootstrap.sh
 ```

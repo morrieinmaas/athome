@@ -8,7 +8,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/run"
 )
 
 const (

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/steps"
 )
 
 func chezmoiLink(fx *fixture) string { return fx.Path(".local", "share", "chezmoi") }

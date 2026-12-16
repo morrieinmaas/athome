@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/run"
 )
 
 // The sshd drill runs Box, LoginCheck and keys.Rotate against a real sshd in a

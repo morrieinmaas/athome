@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/files"
+	"github.com/termage/athome/internal/files"
 )
 
 // One target per format; the fragment lives where chezmoi renders it.

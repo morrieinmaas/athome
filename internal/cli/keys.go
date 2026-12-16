@@ -9,8 +9,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/steps"
 )
 
 const keysUsage = `Usage: athome keys rotate [--laptop] [--boxes] [--break-glass] [--all] [--resume]

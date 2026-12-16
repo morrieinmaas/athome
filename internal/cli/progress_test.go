@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
-	"github.com/morrieinmaas/athome/internal/tui"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
+	"github.com/termage/athome/internal/tui"
 )
 
 func TestProgressWireSuspendsAndAsks(t *testing.T) {

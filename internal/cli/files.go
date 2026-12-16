@@ -8,8 +8,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/morrieinmaas/athome/internal/files"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/files"
+	"github.com/termage/athome/internal/steps"
 )
 
 // exitLockTimeout is `athome files sync` when another run holds the lock.

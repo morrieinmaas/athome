@@ -14,7 +14,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/exp/teatest"
 
-	"github.com/morrieinmaas/athome/internal/config"
+	"github.com/termage/athome/internal/config"
 )
 
 func full() map[string]string {

@@ -10,10 +10,10 @@
 Spec coverage: build 2 covers "Build 2", "What happens to the bash" (installer part), "Release hosting", and the version part of "Versioning and self-update". Context only: everything else.
 
 Global constraints:
-- Go module `github.com/morrieinmaas/athome`, test command `go test ./...`, bats command `bats test`.
+- Go module `github.com/termage/athome`, test command `go test ./...`, bats command `bats test`.
 - Tests never touch the real home: temp `HOME`, temp `TMPDIR`, `TMUX`, `GROFE`, `ATHOME_CI`, `GITHUB_TOKEN` unset.
-- Asset names `athome_<os>_<arch>`, `checksums.txt`; base `ATHOME_RELEASE_BASE`, default `https://github.com/morrieinmaas/athome/releases/download`.
-- ldflags `-X github.com/morrieinmaas/athome/internal/cli.Version={{.Version}} -X github.com/morrieinmaas/athome/internal/cli.Commit={{.ShortCommit}}`. Releases embed the short commit ({{.ShortCommit}}); the e2e image embeds the full SHA.
+- Asset names `athome_<os>_<arch>`, `checksums.txt`; base `ATHOME_RELEASE_BASE`, default `https://github.com/termage/athome/releases/download`.
+- ldflags `-X github.com/termage/athome/internal/cli.Version={{.Version}} -X github.com/termage/athome/internal/cli.Commit={{.ShortCommit}}`. Releases embed the short commit ({{.ShortCommit}}); the e2e image embeds the full SHA.
 - Prompts go to stderr, answers from stdin; prompt wording and defaults copied from `scripts/bootstrap-legacy.sh` (lines 250, 428, 445, 633, 668, 837, 861, 990, 1025 of today's bootstrap.sh).
 - Conventional commits, no AI attribution, no em dash.
 
@@ -114,7 +114,7 @@ App type: file I/O / generator. Categories: file.
 
 ## Prompts
 
-**Probe entry:** call=github.com/morrieinmaas/athome/internal/prompt.Asker.Confirm
+**Probe entry:** call=github.com/termage/athome/internal/prompt.Asker.Confirm
 App type: library + CLI. Categories: protocol, encoding, state.
 
 ### T3 prompt package and Env.Ask · Complexity 3 · Est. context 35k

@@ -15,8 +15,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/exp/teatest"
 
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/steps"
 )
 
 func fake(name string, done bool, apply func(context.Context, *steps.Env) error) steps.Step {

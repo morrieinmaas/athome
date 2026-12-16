@@ -472,7 +472,7 @@ Decisions:
   5. `machine-bootstrap`: done when the box's `~/.local/bin/athome version` reports the
      pinned version and `~/.config/athome/bootstrap.toml` equals the one generated now.
      Apply sends `bootstrap.toml` on stdin to `~/.config/athome/bootstrap.toml` (0600),
-     clones `https://github.com/morrieinmaas/athome` at the tag to
+     clones `https://github.com/termage/athome` at the tag to
      `~/.local/share/athome` (or fetches the tag and checks it out detached), then runs
      `ssh -t <name> sh -c 'cd ~/.local/share/athome && ATHOME_VERSION=<tag> ./scripts/bootstrap.sh --config ~/.config/athome/bootstrap.toml'`
      interactively, so sudo can prompt once.
@@ -769,7 +769,7 @@ true`); `docs/commands.md` (`machine`, `project`, `keys rotate --boxes`); `docs/
 ## Build 2: canopy hookup
 
 Goal: athome's side of canopy's remote awareness
-([canopy#13](https://github.com/morrieinmaas/canopy/pull/13), canopy's
+([canopy#13](https://github.com/termage/canopy/pull/13), canopy's
 `docs/superpowers/specs/2026-11-16-remote-awareness-design.md`, follow-ups A to D). A box
 runs `canopy remote set` with its machine, scope and context colour on every bootstrap and
 `machine sync`, the laptop exports its theme name as `CANOPY_THEME`, and that name reaches

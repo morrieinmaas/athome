@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/cli"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/cli"
+	"github.com/termage/athome/internal/run/runtest"
 )
 
 func TestTeardownIsWired(t *testing.T) {

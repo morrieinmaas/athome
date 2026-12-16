@@ -11,11 +11,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/selfupdate"
-	"github.com/morrieinmaas/athome/internal/steps"
-	"github.com/morrieinmaas/athome/internal/tui"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/selfupdate"
+	"github.com/termage/athome/internal/steps"
+	"github.com/termage/athome/internal/tui"
 )
 
 // updateExec replaces the process with the freshly installed binary; nil means

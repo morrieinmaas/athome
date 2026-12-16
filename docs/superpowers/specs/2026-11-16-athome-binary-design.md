@@ -196,7 +196,7 @@ the unchanged e2e verify scripts, while `bootstrap.sh` stays the installed path.
 
 Decisions:
 
-- Go 1.27, module `github.com/morrieinmaas/athome`, `go test ./...`. Dependencies: stdlib
+- Go 1.27, module `github.com/termage/athome`, `go test ./...`. Dependencies: stdlib
   plus `github.com/BurntSushi/toml`. Charm libraries arrive with the TUI (step 3).
 - Build 1 has no prompts. Every question `bootstrap.sh` asks is answered from flags, env,
   file or default, as with `--non-interactive` today. Plain prompts arrive with step 2.
@@ -289,7 +289,7 @@ Decisions:
   relative value is made absolute. `--install-from=PATH` is accepted as well as
   `--install-from PATH`.
 - Base URL: `ATHOME_RELEASE_BASE`, default
-  `https://github.com/morrieinmaas/athome/releases/download`. Assets are
+  `https://github.com/termage/athome/releases/download`. Assets are
   `<base>/<tag>/athome_<os>_<arch>` and `<base>/<tag>/checksums.txt`, os `darwin|linux`,
   arch `amd64|arm64`.
 - An installed `~/.local/bin/athome` that already reports the wanted version is kept and

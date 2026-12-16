@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/machines"
-	"github.com/morrieinmaas/athome/internal/tui"
+	"github.com/termage/athome/internal/machines"
+	"github.com/termage/athome/internal/tui"
 )
 
 type machineCalls struct{ calls []string }

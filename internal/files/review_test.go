@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/files"
+	"github.com/termage/athome/internal/files"
 )
 
 func TestDanglingSymlinkIsSkipped(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/morrieinmaas/athome/internal/secrets"
+	"github.com/termage/athome/internal/secrets"
 )
 
 const secretsUsage = "Usage: athome secrets backup|restore|rekey [--dry-run|--yes]\n\n  backup           mirror the local secret files into the encrypted vault and push\n  restore          clone the vault, unlock it and copy the files into place\n  restore --dry-run  show what would be written, write nothing\n  rekey [--yes]    new vault repo with a new git-crypt key; the old repo is renamed\n"

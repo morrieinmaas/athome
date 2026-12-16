@@ -7,8 +7,8 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/morrieinmaas/athome/internal/steps"
-	"github.com/morrieinmaas/athome/internal/teardown"
+	"github.com/termage/athome/internal/steps"
+	"github.com/termage/athome/internal/teardown"
 )
 
 func runTeardown(args []string, stdout, stderr io.Writer) int {

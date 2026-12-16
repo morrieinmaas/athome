@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/atomicfile"
+	"github.com/termage/athome/internal/atomicfile"
 )
 
 // ErrLockTimeout is returned when another run holds the lock for LockWait.

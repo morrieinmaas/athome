@@ -10,7 +10,7 @@
 Spec coverage: build 1 covers "Build 1: `init --config` beside the bash (migration step 1)", "Layout", "Testing" and the `init` part of "Commands" and "Three ways to run it". Later builds of this spec: "What happens to the bash", "Versioning and self-update", "Release hosting" (step 2); "The init form" (step 3); "Updating the rest of termage" (step 4). Context only: "Problem", "Decision", "Migration".
 
 Global constraints:
-- Module `github.com/morrieinmaas/athome`; `go.mod` says `go 1.27`. Repo `mise.toml` pins `go = "1.27"`.
+- Module `github.com/termage/athome`; `go.mod` says `go 1.27`. Repo `mise.toml` pins `go = "1.27"`.
 - Behaviour source of truth: `scripts/bootstrap.sh`, `scripts/lib/*.sh` on origin/main. Each step's doc comment names the bash line range it ports.
 - No prompts in build 1: anything bash would ask takes the `--non-interactive` answer.
 - External tools only through `run.Runner`; no step calls `os/exec` directly. Tests never touch the real `$HOME`: every test uses `t.TempDir()` as home.

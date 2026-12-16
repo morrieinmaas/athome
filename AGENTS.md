@@ -1,6 +1,6 @@
 # AGENTS.md — operational runbook for future Claude / LLM agents working in this repo
 
-This file captures the *non-obvious* operational knowledge an agent needs to safely modify the `morrieinmaas/athome` chezmoi setup without breaking the user's running machines. It complements `README.md` (which is for humans setting things up the first time).
+This file captures the *non-obvious* operational knowledge an agent needs to safely modify the `termage/athome` chezmoi setup without breaking the user's running machines. It complements `README.md` (which is for humans setting things up the first time).
 
 **Read this BEFORE running `chezmoi apply --force`, before touching anything under `home/dot_config/niri/`, and before bumping a tag.**
 
@@ -230,7 +230,7 @@ The gist URL is paste-able into a chat for a remote agent to read with `gh gist 
 ---
 
 *Last updated: 2026-09-27. Since the 2026-06-05 entry: tmux handed over to
-[canopy](https://github.com/morrieinmaas/canopy), pinned by tag in
+[canopy](https://github.com/termage/canopy), pinned by tag in
 `run_onchange_18` rather than tracking its main branch; the zsh alias files
 split into a common set plus one per OS. Earlier: the tooling & secrets
 migration, mise-primary toolchain, nanobrew on macOS, NetBird mesh,

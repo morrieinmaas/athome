@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
-	"github.com/morrieinmaas/athome/internal/secrets"
-	"github.com/morrieinmaas/athome/internal/testenv"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/secrets"
+	"github.com/termage/athome/internal/testenv"
 )
 
 // rekeyRig runs git for real and fakes git-crypt, gh and rbw. A fake

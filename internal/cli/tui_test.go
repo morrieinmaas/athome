@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
-	"github.com/morrieinmaas/athome/internal/steps"
-	"github.com/morrieinmaas/athome/internal/tui"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/steps"
+	"github.com/termage/athome/internal/tui"
 )
 
 // tuiSandbox gives a fresh HOME and repo, a terminal, and fake screens; it returns

@@ -4,7 +4,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/morrieinmaas/athome/internal/keys"
+	"github.com/termage/athome/internal/keys"
 )
 
 // RotateEvery is how old the laptop key may get before status reminds you.

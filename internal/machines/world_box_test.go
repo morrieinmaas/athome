@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/run"
 )
 
 func (w *world) ssh(c run.Cmd) run.Result {

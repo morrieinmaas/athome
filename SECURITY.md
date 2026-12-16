@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report suspected vulnerabilities through
-[GitHub's private vulnerability reporting](https://github.com/morrieinmaas/athome/security/advisories/new)
+[GitHub's private vulnerability reporting](https://github.com/termage/athome/security/advisories/new)
 rather than a public issue, so a fix can land before the details are public.
 
 This is a personal dotfiles repository maintained in spare time. There is no SLA. Expect a
@@ -36,7 +36,7 @@ scripts and CLI make, by trigger:
   - GitHub releases for the `athome` binary, checked against `checksums.txt`
     (`scripts/bootstrap.sh`, `run_14-install-athome.sh.tmpl`), and for grofe, checked against its
     `.sha256` (`run_onchange_17-install-grofe.sh.tmpl`);
-  - `github.com/morrieinmaas/canopy` by git (`run_onchange_18-install-canopy.sh.tmpl`) and your
+  - `github.com/termage/canopy` by git (`run_onchange_18-install-canopy.sh.tmpl`) and your
     agents repo by git or `gh` (`run_before_20-agent-skills.sh.tmpl`);
   - the package managers: nanobrew (`nanobrew.trilok.ai`), pacman, the AUR (`yay`), dnf with COPR and
     RPM Fusion, and for NordVPN `repo.nordvpn.com` and `downloads.nordcdn.com`

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/steps"
 )
 
 // boxKeyCheck: the box's key is on the account as both kinds and logs in

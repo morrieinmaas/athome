@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/cli"
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/cli"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/steps"
 )
 
 func runKeysMain(t *testing.T, args ...string) (int, string, string) {

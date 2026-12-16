@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/selfupdate"
+	"github.com/termage/athome/internal/selfupdate"
 )
 
 func TestNormalize(t *testing.T) {

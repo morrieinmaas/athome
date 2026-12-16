@@ -7,7 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/morrieinmaas/athome/internal/machines"
+	"github.com/termage/athome/internal/machines"
 )
 
 // MachineRow is one line of the inventory.

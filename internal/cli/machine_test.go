@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/cli"
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/machines"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/cli"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/machines"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/run/runtest"
 )
 
 const inventory = "[machines.acme-dev]\nscope = \"work/acme\"\ntarget = \"dev.acme.example\"\nuser = \"dev\"\nathome = \"v0.5.2\"\n"

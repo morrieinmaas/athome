@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/atomicfile"
+	"github.com/termage/athome/internal/atomicfile"
 )
 
 func TestWriteModesAndNoLeftovers(t *testing.T) {

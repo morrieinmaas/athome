@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/config"
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/config"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/run"
 )
 
 type Step struct {

@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/morrieinmaas/athome/internal/files"
+	"github.com/termage/athome/internal/files"
 )
 
 var runFolder = regexp.MustCompile(`^(\d{8}T\d{6}Z)(?:-(\d+))?$`)

@@ -14,10 +14,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
-	"github.com/morrieinmaas/athome/internal/config"
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/config"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
 	"golang.org/x/term"
 )
 

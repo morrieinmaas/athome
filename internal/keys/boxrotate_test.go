@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/run"
 )
 
 // fakeKeyBox is a fakeBox that also rotates its own key.

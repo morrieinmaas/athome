@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/secrets"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/secrets"
 )
 
 // Finish ports the tail of bootstrap-legacy.sh (B:951-1048): sourceDir pin, repo git

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/run"
 )
 
 // ScopeHint is the gh command that grants the key scopes gh ssh-key add needs.

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/morrieinmaas/athome/internal/atomicfile"
+	"github.com/termage/athome/internal/atomicfile"
 	"os"
 	"path/filepath"
 	"slices"

@@ -9,11 +9,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/config"
-	"github.com/morrieinmaas/athome/internal/keys"
-	"github.com/morrieinmaas/athome/internal/prompt"
-	"github.com/morrieinmaas/athome/internal/run"
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/config"
+	"github.com/termage/athome/internal/keys"
+	"github.com/termage/athome/internal/prompt"
+	"github.com/termage/athome/internal/run"
+	"github.com/termage/athome/internal/steps"
 )
 
 // Deps is what the machine commands need from the process around them.

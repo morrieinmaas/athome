@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/morrieinmaas/athome/internal/machines"
-	"github.com/morrieinmaas/athome/internal/tui"
+	"github.com/termage/athome/internal/machines"
+	"github.com/termage/athome/internal/tui"
 )
 
 // Seams for tests: the machine operations (which reach over ssh).

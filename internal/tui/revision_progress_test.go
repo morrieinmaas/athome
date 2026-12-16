@@ -13,7 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/exp/teatest"
 
-	"github.com/morrieinmaas/athome/internal/steps"
+	"github.com/termage/athome/internal/steps"
 )
 
 // AC14: n/N, elapsed mm:ss and the words beside the glyphs.

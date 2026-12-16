@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/morrieinmaas/athome/internal/cli"
+	"github.com/termage/athome/internal/cli"
 )
 
 func main() {

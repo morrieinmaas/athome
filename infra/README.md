@@ -48,7 +48,7 @@ pyinfra --version   # should print 3.x
    ssh <your-user>@<hostname>
    # (git + github-cli were installed by the deploy — distro-agnostic)
    gh auth login --web
-   gh repo clone morrieinmaas/athome ~/.local/share/chezmoi
+   gh repo clone termage/athome ~/.local/share/chezmoi
    cd ~/.local/share/chezmoi && ./scripts/bootstrap.sh --machine personal
    ```
 
@@ -111,7 +111,7 @@ pyinfra infra/inventory.py --limit <hostname> infra/deploy.py
 ssh <your-user>@<hostname>.local
 # git + github-cli already installed by the deploy (pacman on Arch, apt on Debian)
 gh auth login --web
-gh repo clone morrieinmaas/athome ~/.local/share/chezmoi
+gh repo clone termage/athome ~/.local/share/chezmoi
 cd ~/.local/share/chezmoi && ./scripts/bootstrap.sh
 ```
 

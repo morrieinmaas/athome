@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run/runtest"
+	"github.com/termage/athome/internal/run/runtest"
 )
 
 const pem = "fake private key\nsecretbytes\nend"

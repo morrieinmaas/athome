@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/run"
+	"github.com/termage/athome/internal/run"
 )
 
 type stub struct{ onRun func() }

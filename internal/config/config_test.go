@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morrieinmaas/athome/internal/config"
+	"github.com/termage/athome/internal/config"
 )
 
 // keyTable is the answer table of scripts/bootstrap.sh (B:189-209): the key in
